@@ -14,7 +14,12 @@ One binary, no web view, no JavaScript.
   (`.md`, `.markdown`, `.txt`); a setting switches it to every file and folder.
 - **Fonts** – pick any installed system font and size, separately for the editor
   and the preview.
-- **Light and dark** – follows the system appearance and switches live.
+- **Light and dark** – follows the system appearance by default; Settings and the
+  View menu can pin it to light or dark.
+- **Menu bar** – File, View and Window menus in the macOS system menu bar; on other
+  platforms File and View menus inside the window. Every item has a keyboard
+  shortcut.
+- **Copy on select** – selecting text in the editor copies it to the clipboard.
 - **UTF-8** – files are read and written as UTF-8. A byte-order mark and Windows
   line endings are preserved on save. Files in other encodings are not opened.
 - **Unsaved changes** – asks before closing a modified tab or quitting.
@@ -82,8 +87,10 @@ Set `TINY_EDITOR_CONFIG` to use a different file.
 
 - Only macOS has been run and tested. The code has no macOS-only parts besides
   `install.sh` and the quit handling, but other platforms are untried.
-- The default macOS menu bar is disabled so that Cmd+Q goes through the
-  unsaved-changes prompt.
+- The macOS menu bar has no Edit menu: its Cmd+C/V/X key equivalents would be
+  swallowed before reaching the editor. The shortcuts themselves work.
+- Because selecting copies, you cannot select text and then paste over it: the
+  selection replaces what was on the clipboard. Preview text is not auto-copied.
 - Opening a file from Finder (double-click, "Open With") is not supported; pass
   the path as an argument or open it from inside the app.
 - Untitled tabs that were never saved are not restored after a restart.

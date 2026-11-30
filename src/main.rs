@@ -21,9 +21,48 @@ const MIN_EDITOR_WIDTH: f32 = 260.0;
 
 // ------------------------------------------------------------------- settings
 
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn menu_id(self) -> &'static str {
+        match self {
+            Self::System => "theme-system",
+            Self::Light => "theme-light",
+            Self::Dark => "theme-dark",
+        }
+    }
+
+    fn preference(self) -> egui::ThemePreference {
+        match self {
+            Self::System => egui::ThemePreference::System,
+            Self::Light => egui::ThemePreference::Light,
+            Self::Dark => egui::ThemePreference::Dark,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
 struct Settings {
+    theme: Theme,
     home_dir: Option<PathBuf>,
     editor_font: Option<String>,
     editor_size: f32,
@@ -43,6 +82,7 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            theme: Theme::System,
             home_dir: None,
             editor_font: None,
             editor_size: 15.0,
@@ -296,6 +336,233 @@ mod tests {
 
 // ------------------------------------------------------------------------ app
 
+/// Everything reachable from both the menu bar and the keyboard.
+#[derive(Clone, Copy)]
+enum Command {
+    New,
+    Open,
+    Save,
+    SaveAs,
+    CloseTab,
+    NextTab,
+    PrevTab,
+    ToggleFiles,
+    TogglePreview,
+    Settings,
+    Quit,
+}
+
+impl Command {
+    /// Checked in this order, so Shift variants come before their plain counterparts.
+    const ALL: [Self; 11] = [
+        Self::SaveAs,
+        Self::Save,
+        Self::Open,
+        Self::New,
+        Self::CloseTab,
+        Self::PrevTab,
+        Self::NextTab,
+        Self::ToggleFiles,
+        Self::TogglePreview,
+        Self::Settings,
+        Self::Quit,
+    ];
+
+    #[cfg(target_os = "macos")]
+    fn menu_id(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Open => "open",
+            Self::Save => "save",
+            Self::SaveAs => "save-as",
+            Self::CloseTab => "close-tab",
+            Self::NextTab => "next-tab",
+            Self::PrevTab => "prev-tab",
+            Self::ToggleFiles => "toggle-files",
+            Self::TogglePreview => "toggle-preview",
+            Self::Settings => "settings",
+            Self::Quit => "quit",
+        }
+    }
+
+    fn shortcut(self) -> KeyboardShortcut {
+        let (modifiers, key) = match self {
+            Self::New => (Modifiers::COMMAND, Key::N),
+            Self::Open => (Modifiers::COMMAND, Key::O),
+            Self::Save => (Modifiers::COMMAND, Key::S),
+            Self::SaveAs => (Modifiers::COMMAND | Modifiers::SHIFT, Key::S),
+            Self::CloseTab => (Modifiers::COMMAND, Key::W),
+            Self::NextTab => (Modifiers::CTRL, Key::Tab),
+            Self::PrevTab => (Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
+            Self::ToggleFiles => (Modifiers::COMMAND, Key::B),
+            Self::TogglePreview => (Modifiers::COMMAND, Key::P),
+            Self::Settings => (Modifiers::COMMAND, Key::Comma),
+            Self::Quit => (Modifiers::COMMAND, Key::Q),
+        };
+        KeyboardShortcut::new(modifiers, key)
+    }
+}
+
+/// The macOS system menu bar. Menu clicks and their key equivalents arrive as ids
+/// on a channel, because AppKit handles them before the window sees the key press.
+#[cfg(target_os = "macos")]
+mod native_menu {
+    use std::sync::{Arc, mpsc};
+
+    use eframe::egui;
+    use muda::accelerator::{Accelerator, Code, Modifiers};
+    use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+
+    use super::{Command, Settings, Theme};
+
+    pub struct NativeMenu {
+        _menu: Menu,
+        files: CheckMenuItem,
+        preview: CheckMenuItem,
+        themes: Vec<(Theme, CheckMenuItem)>,
+        events: mpsc::Receiver<String>,
+        /// State the check marks currently show; `None` forces a refresh.
+        shown: Option<(bool, bool, Theme)>,
+    }
+
+    fn accelerator(command: Command) -> Accelerator {
+        let (modifiers, code) = match command {
+            Command::New => (Modifiers::META, Code::KeyN),
+            Command::Open => (Modifiers::META, Code::KeyO),
+            Command::Save => (Modifiers::META, Code::KeyS),
+            Command::SaveAs => (Modifiers::META | Modifiers::SHIFT, Code::KeyS),
+            Command::CloseTab => (Modifiers::META, Code::KeyW),
+            Command::NextTab => (Modifiers::CONTROL, Code::Tab),
+            Command::PrevTab => (Modifiers::CONTROL | Modifiers::SHIFT, Code::Tab),
+            Command::ToggleFiles => (Modifiers::META, Code::KeyB),
+            Command::TogglePreview => (Modifiers::META, Code::KeyP),
+            Command::Settings => (Modifiers::META, Code::Comma),
+            Command::Quit => (Modifiers::META, Code::KeyQ),
+        };
+        Accelerator::new(modifiers, code)
+    }
+
+    impl NativeMenu {
+        pub fn install(ctx: &egui::Context) -> muda::Result<Self> {
+            let item = |label: &str, command: Command| {
+                MenuItem::with_id(command.menu_id(), label, true, Some(accelerator(command)))
+            };
+            let check = |label: &str, command: Command| {
+                let accelerator = Some(accelerator(command));
+                CheckMenuItem::with_id(command.menu_id(), label, true, false, accelerator)
+            };
+            let separator = PredefinedMenuItem::separator;
+
+            // No Edit menu on purpose: its Cmd+C/V/X key equivalents would be taken
+            // by AppKit and never reach the editor, which handles them itself.
+            let app = Submenu::with_items(
+                "TinyEditor",
+                true,
+                &[
+                    &PredefinedMenuItem::about(None, None),
+                    &separator(),
+                    &item("Settings…", Command::Settings),
+                    &separator(),
+                    &PredefinedMenuItem::hide(None),
+                    &PredefinedMenuItem::hide_others(None),
+                    &PredefinedMenuItem::show_all(None),
+                    &separator(),
+                    // Not the predefined Quit: that one terminates without asking
+                    // about unsaved changes.
+                    &item("Quit TinyEditor", Command::Quit),
+                ],
+            )?;
+            let file = Submenu::with_items(
+                "File",
+                true,
+                &[
+                    &item("New", Command::New),
+                    &item("Open…", Command::Open),
+                    &separator(),
+                    &item("Save", Command::Save),
+                    &item("Save As…", Command::SaveAs),
+                    &separator(),
+                    &item("Close Tab", Command::CloseTab),
+                ],
+            )?;
+
+            let files = check("File List", Command::ToggleFiles);
+            let preview = check("Preview", Command::TogglePreview);
+            let themes: Vec<(Theme, CheckMenuItem)> = Theme::ALL
+                .into_iter()
+                .map(|theme| {
+                    let item =
+                        CheckMenuItem::with_id(theme.menu_id(), theme.label(), true, false, None);
+                    (theme, item)
+                })
+                .collect();
+            let appearance = Submenu::new("Appearance", true);
+            for (_, theme_item) in &themes {
+                appearance.append(theme_item)?;
+            }
+            let view = Submenu::with_items(
+                "View",
+                true,
+                &[&files, &preview, &separator(), &appearance],
+            )?;
+            let window = Submenu::with_items(
+                "Window",
+                true,
+                &[
+                    &PredefinedMenuItem::minimize(None),
+                    &PredefinedMenuItem::maximize(None),
+                    &separator(),
+                    &item("Show Next Tab", Command::NextTab),
+                    &item("Show Previous Tab", Command::PrevTab),
+                ],
+            )?;
+
+            let menu = Menu::with_items(&[&app, &file, &view, &window])?;
+            menu.init_for_nsapp();
+            window.set_as_windows_menu_for_nsapp();
+
+            let (sender, events) = mpsc::channel();
+            let ctx = ctx.clone();
+            MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
+                let _ = sender.send(event.id.0);
+                ctx.request_repaint();
+            })));
+
+            Ok(Self {
+                _menu: menu,
+                files,
+                preview,
+                themes,
+                events,
+                shown: None,
+            })
+        }
+
+        /// Ids of the menu items chosen since the last call.
+        pub fn poll(&mut self) -> Vec<String> {
+            let ids: Vec<String> = self.events.try_iter().collect();
+            if !ids.is_empty() {
+                // AppKit toggles a clicked check item by itself; redo all marks.
+                self.shown = None;
+            }
+            ids
+        }
+
+        pub fn sync(&mut self, settings: &Settings) {
+            let state = (settings.show_files, settings.show_preview, settings.theme);
+            if self.shown == Some(state) {
+                return;
+            }
+            self.files.set_checked(settings.show_files);
+            self.preview.set_checked(settings.show_preview);
+            for (theme, item) in &self.themes {
+                item.set_checked(*theme == settings.theme);
+            }
+            self.shown = Some(state);
+        }
+    }
+}
+
 #[derive(Clone)]
 enum Action {
     CloseTab(u64),
@@ -319,6 +586,10 @@ struct App {
     file_filter: String,
     allow_close: bool,
     title: String,
+    /// Selection last copied to the clipboard, to copy each selection only once.
+    copied_selection: Option<(u64, std::ops::Range<usize>)>,
+    #[cfg(target_os = "macos")]
+    native_menu: Option<native_menu::NativeMenu>,
 }
 
 impl App {
@@ -327,6 +598,7 @@ impl App {
         let sys = (settings.editor_font.is_some() || settings.preview_font.is_some())
             .then(SystemFonts::load);
         apply_fonts(&cc.egui_ctx, &settings, sys.as_ref());
+        cc.egui_ctx.set_theme(settings.theme.preference());
 
         let mut app = Self {
             settings,
@@ -344,6 +616,11 @@ impl App {
             file_filter: String::new(),
             allow_close: false,
             title: String::new(),
+            copied_selection: None,
+            #[cfg(target_os = "macos")]
+            native_menu: native_menu::NativeMenu::install(&cc.egui_ctx)
+                .inspect_err(|e| eprintln!("system menu unavailable, using in-window menu: {e}"))
+                .ok(),
         };
         app.rescan();
         for path in app.settings.open_files.clone() {
@@ -541,6 +818,9 @@ impl App {
         {
             apply_fonts(ctx, &self.settings, self.sys.as_ref());
         }
+        if self.settings.theme != before.theme {
+            ctx.set_theme(self.settings.theme.preference());
+        }
         if self.settings.home_dir != before.home_dir
             || self.settings.show_all_files != before.show_all_files
         {
@@ -551,60 +831,113 @@ impl App {
         }
     }
 
-    fn shortcuts(&mut self, ctx: &egui::Context) {
-        let hit = |mods: Modifiers, key: Key| {
-            ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, key)))
-        };
-        if hit(Modifiers::COMMAND | Modifiers::SHIFT, Key::S) {
-            self.save(true);
-        } else if hit(Modifiers::COMMAND, Key::S) {
-            self.save(false);
-        } else if hit(Modifiers::COMMAND, Key::O) {
-            self.open_dialog();
-        } else if hit(Modifiers::COMMAND, Key::N) {
-            self.add_doc(Document::default());
-        } else if hit(Modifiers::COMMAND, Key::W) {
-            self.request(ctx, Action::CloseTab(self.doc().id));
-        } else if hit(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab)
-            || hit(Modifiers::COMMAND | Modifiers::SHIFT, Key::OpenBracket)
-        {
-            self.switch_tab(-1);
-        } else if hit(Modifiers::CTRL, Key::Tab)
-            || hit(Modifiers::COMMAND | Modifiers::SHIFT, Key::CloseBracket)
-        {
-            self.switch_tab(1);
-        } else if hit(Modifiers::COMMAND, Key::B) {
-            self.settings.show_files = !self.settings.show_files;
-        } else if hit(Modifiers::COMMAND, Key::P) {
-            self.settings.show_preview = !self.settings.show_preview;
-        } else if hit(Modifiers::COMMAND, Key::Comma) {
-            self.show_settings = !self.show_settings;
-        } else if hit(Modifiers::COMMAND, Key::Q) {
-            self.request(ctx, Action::Quit);
+    fn run(&mut self, ctx: &egui::Context, command: Command) {
+        match command {
+            Command::New => self.add_doc(Document::default()),
+            Command::Open => self.open_dialog(),
+            Command::Save => {
+                self.save(false);
+            }
+            Command::SaveAs => {
+                self.save(true);
+            }
+            Command::CloseTab => self.request(ctx, Action::CloseTab(self.doc().id)),
+            Command::NextTab => self.switch_tab(1),
+            Command::PrevTab => self.switch_tab(-1),
+            Command::ToggleFiles => self.settings.show_files = !self.settings.show_files,
+            Command::TogglePreview => self.settings.show_preview = !self.settings.show_preview,
+            Command::Settings => self.show_settings = !self.show_settings,
+            Command::Quit => self.request(ctx, Action::Quit),
         }
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            if ui.button("New").clicked() {
-                self.add_doc(Document::default());
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        let hit = |shortcut: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&shortcut));
+        if let Some(command) = Command::ALL.into_iter().find(|c| hit(c.shortcut())) {
+            self.run(ctx, command);
+        } else if hit(KeyboardShortcut::new(
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Key::OpenBracket,
+        )) {
+            self.switch_tab(-1);
+        } else if hit(KeyboardShortcut::new(
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Key::CloseBracket,
+        )) {
+            self.switch_tab(1);
+        }
+    }
+
+    /// Runs what was chosen in the system menu bar and refreshes its check marks.
+    /// Returns `false` if there is no system menu, so the in-window one is needed.
+    #[cfg(target_os = "macos")]
+    fn native_menu_frame(&mut self, ctx: &egui::Context) -> bool {
+        let Some(menu) = &mut self.native_menu else {
+            return false;
+        };
+        for id in menu.poll() {
+            if self.pending.is_some() {
+                continue; // a dialog is waiting for an answer
             }
-            if ui.button("Open…").clicked() {
-                self.open_dialog();
+            if let Some(command) = Command::ALL.into_iter().find(|c| c.menu_id() == id) {
+                self.run(ctx, command);
+            } else if let Some(theme) = Theme::ALL.into_iter().find(|t| t.menu_id() == id) {
+                self.settings.theme = theme;
             }
-            if ui.button("Save").clicked() {
-                self.save(false);
-            }
-            if ui.button("Save As…").clicked() {
-                self.save(true);
-            }
-            ui.separator();
-            ui.checkbox(&mut self.settings.show_files, "Files")
-                .on_hover_text("Toggle file list (Cmd+B)");
-            ui.checkbox(&mut self.settings.show_preview, "Preview")
-                .on_hover_text("Toggle preview (Cmd+P)");
-            ui.separator();
-            ui.toggle_value(&mut self.show_settings, "Settings");
+        }
+        if let Some(menu) = &mut self.native_menu {
+            menu.sync(&self.settings);
+        }
+        true
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn native_menu_frame(&mut self, _ctx: &egui::Context) -> bool {
+        false
+    }
+
+    fn menu_item(&mut self, ui: &mut egui::Ui, label: &str, command: Command) {
+        let shortcut = ui.ctx().format_shortcut(&command.shortcut());
+        if ui
+            .add(egui::Button::new(label).shortcut_text(shortcut))
+            .clicked()
+        {
+            let ctx = ui.ctx().clone();
+            self.run(&ctx, command);
+        }
+    }
+
+    fn menu_bar(&mut self, ui: &mut egui::Ui) {
+        let check = |on: bool, label: &str| format!("{} {label}", if on { "☑" } else { "☐" });
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                self.menu_item(ui, "New", Command::New);
+                self.menu_item(ui, "Open…", Command::Open);
+                ui.separator();
+                self.menu_item(ui, "Save", Command::Save);
+                self.menu_item(ui, "Save As…", Command::SaveAs);
+                ui.separator();
+                self.menu_item(ui, "Close Tab", Command::CloseTab);
+                ui.separator();
+                self.menu_item(ui, "Settings…", Command::Settings);
+                ui.separator();
+                self.menu_item(ui, "Quit", Command::Quit);
+            });
+            ui.menu_button("View", |ui| {
+                let files = check(self.settings.show_files, "File List");
+                self.menu_item(ui, &files, Command::ToggleFiles);
+                let preview = check(self.settings.show_preview, "Preview");
+                self.menu_item(ui, &preview, Command::TogglePreview);
+                ui.separator();
+                self.menu_item(ui, "Next Tab", Command::NextTab);
+                self.menu_item(ui, "Previous Tab", Command::PrevTab);
+                ui.separator();
+                ui.menu_button("Appearance", |ui| {
+                    for theme in Theme::ALL {
+                        ui.radio_value(&mut self.settings.theme, theme, theme.label());
+                    }
+                });
+            });
         });
     }
 
@@ -838,6 +1171,7 @@ impl App {
         let doc = &mut self.docs[self.active];
         let id = doc.id;
         let status = &mut self.status;
+        let copied = &mut self.copied_selection;
         egui::ScrollArea::vertical()
             .id_salt(("editor_scroll", id))
             .auto_shrink(false)
@@ -848,9 +1182,29 @@ impl App {
                     .frame(egui::Frame::NONE)
                     .lock_focus(true)
                     .desired_width(f32::INFINITY);
-                if ui.add_sized(ui.available_size(), edit).changed() {
+                let response = ui.add_sized(ui.available_size(), edit);
+                if response.changed() {
                     doc.dirty = true;
                     status.clear();
+                }
+
+                // Copy on select: once the mouse button is up, a new non-empty
+                // selection goes straight to the clipboard.
+                let selection = egui::TextEdit::load_state(ui.ctx(), response.id)
+                    .and_then(|state| state.cursor.char_range())
+                    .filter(|range| !range.is_empty())
+                    .map(|range| range.as_sorted_char_range());
+                match selection {
+                    Some(range) if !ui.input(|i| i.pointer.any_down()) => {
+                        let text = egui::TextBuffer::char_range(&doc.text, range.clone());
+                        let key = (id, range.start.0..range.end.0);
+                        if copied.as_ref() != Some(&key) {
+                            ui.ctx().copy_text(text.to_owned());
+                            *copied = Some(key);
+                        }
+                    }
+                    Some(_) => {}
+                    None => *copied = None,
                 }
             });
     }
@@ -882,6 +1236,14 @@ impl App {
                                 None => ui.weak("not set"),
                             };
                             pick_home = ui.button("Browse…").clicked();
+                        });
+                        ui.end_row();
+
+                        ui.label("Appearance");
+                        ui.horizontal(|ui| {
+                            for theme in Theme::ALL {
+                                ui.selectable_value(&mut settings.theme, theme, theme.label());
+                            }
                         });
                         ui.end_row();
 
@@ -1059,11 +1421,9 @@ impl eframe::App for App {
             self.shortcuts(&ctx);
         }
 
-        egui::Panel::top("toolbar").show(ui, |ui| {
-            ui.add_space(4.0);
-            self.toolbar(ui);
-            ui.add_space(4.0);
-        });
+        if !self.native_menu_frame(&ctx) {
+            egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
+        }
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         if self.settings.show_files {
             egui::Panel::left("files")
