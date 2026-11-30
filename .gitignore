@@ -1,0 +1,7 @@
+/target
+
+# local tool state
+/.ijfw/
+/ijfw/
+/.claude/settings.local.json
+.DS_Store
