@@ -72,6 +72,8 @@ struct Settings {
     show_files: bool,
     /// List every file and folder instead of only markdown/text files.
     show_all_files: bool,
+    /// Copy the editor selection to the clipboard as soon as it is made.
+    copy_on_select: bool,
     /// Folders the user has collapsed in the file list.
     collapsed_dirs: BTreeSet<PathBuf>,
     /// Files open in tabs, restored on the next launch.
@@ -91,6 +93,7 @@ impl Default for Settings {
             show_preview: true,
             show_files: true,
             show_all_files: false,
+            copy_on_select: true,
             collapsed_dirs: BTreeSet::new(),
             open_files: Vec::new(),
             active_file: None,
@@ -1172,6 +1175,7 @@ impl App {
         let id = doc.id;
         let status = &mut self.status;
         let copied = &mut self.copied_selection;
+        let copy_on_select = self.settings.copy_on_select;
         egui::ScrollArea::vertical()
             .id_salt(("editor_scroll", id))
             .auto_shrink(false)
@@ -1190,6 +1194,10 @@ impl App {
 
                 // Copy on select: once the mouse button is up, a new non-empty
                 // selection goes straight to the clipboard.
+                if !copy_on_select {
+                    *copied = None;
+                    return;
+                }
                 let selection = egui::TextEdit::load_state(ui.ctx(), response.id)
                     .and_then(|state| state.cursor.char_range())
                     .filter(|range| !range.is_empty())
@@ -1251,6 +1259,13 @@ impl App {
                         ui.checkbox(&mut settings.show_all_files, "Show all files and folders")
                             .on_hover_text(
                                 "Off: only Markdown and text files, and the folders containing them.",
+                            );
+                        ui.end_row();
+
+                        ui.label("Editor");
+                        ui.checkbox(&mut settings.copy_on_select, "Copy selected text automatically")
+                            .on_hover_text(
+                                "Selecting text in the editor puts it on the clipboard.",
                             );
                         ui.end_row();
 

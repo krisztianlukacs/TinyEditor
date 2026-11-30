@@ -20,6 +20,7 @@ One binary, no web view, no JavaScript.
   platforms File and View menus inside the window. Every item has a keyboard
   shortcut.
 - **Copy on select** – selecting text in the editor copies it to the clipboard.
+  On by default; can be turned off in Settings.
 - **UTF-8** – files are read and written as UTF-8. A byte-order mark and Windows
   line endings are preserved on save. Files in other encodings are not opened.
 - **Unsaved changes** – asks before closing a modified tab or quitting.
@@ -89,7 +90,7 @@ Set `TINY_EDITOR_CONFIG` to use a different file.
   `install.sh` and the quit handling, but other platforms are untried.
 - The macOS menu bar has no Edit menu: its Cmd+C/V/X key equivalents would be
   swallowed before reaching the editor. The shortcuts themselves work.
-- Because selecting copies, you cannot select text and then paste over it: the
+- With copy on select enabled you cannot select text and then paste over it: the
   selection replaces what was on the clipboard. Preview text is not auto-copied.
 - Opening a file from Finder (double-click, "Open With") is not supported; pass
   the path as an argument or open it from inside the app.
