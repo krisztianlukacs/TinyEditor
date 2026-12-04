@@ -24,6 +24,10 @@ One binary, no web view, no JavaScript.
 - **UTF-8** – files are read and written as UTF-8. A byte-order mark and Windows
   line endings are preserved on save. Files in other encodings are not opened.
 - **Unsaved changes** – asks before closing a modified tab or quitting.
+- **Changes on disk** – open files are watched, so edits made elsewhere (another
+  program, or another computer via iCloud Drive or Dropbox) show up within a few
+  seconds. If the tab has unsaved edits, a bar offers to reload or keep your
+  version, and saving never silently overwrites the newer file.
 
 ## Build and run
 

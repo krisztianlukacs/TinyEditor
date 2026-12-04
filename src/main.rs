@@ -2,8 +2,10 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{
     self, FontData, FontDefinitions, FontFamily, FontId, Key, KeyboardShortcut, Modifiers,
@@ -18,6 +20,9 @@ const EXTENSIONS: [&str; 3] = ["md", "markdown", "txt"];
 const MAX_TREE_DEPTH: usize = 4;
 const MAX_TREE_ENTRIES: usize = 3000;
 const MIN_EDITOR_WIDTH: f32 = 260.0;
+/// How often open files are checked for changes made by other programs or by sync
+/// (e.g. iCloud Drive bringing in an edit from another computer).
+const DISK_POLL: Duration = Duration::from_secs(2);
 
 // ------------------------------------------------------------------- settings
 
@@ -185,6 +190,32 @@ fn apply_fonts(ctx: &egui::Context, settings: &Settings, sys: Option<&SystemFont
 
 // ------------------------------------------------------------------- document
 
+/// What the file on disk looked like when it was last read or written.
+#[derive(Clone, Copy, PartialEq)]
+struct DiskState {
+    modified: Option<SystemTime>,
+    len: u64,
+    /// Hash of the raw bytes, so a touched-but-unchanged file is not a change.
+    hash: u64,
+}
+
+impl DiskState {
+    fn new(meta: &fs::Metadata, bytes: &[u8]) -> Self {
+        let mut hasher = DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        Self {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+            hash: hasher.finish(),
+        }
+    }
+
+    /// `true` if the metadata suggests the file may have changed since.
+    fn stale(&self, meta: &fs::Metadata) -> bool {
+        meta.modified().ok() != self.modified || meta.len() != self.len
+    }
+}
+
 #[derive(Default)]
 struct Document {
     /// Unique per tab; keeps cursor, undo and scroll state separate.
@@ -194,11 +225,19 @@ struct Document {
     dirty: bool,
     bom: bool,
     crlf: bool,
+    /// Last known state of the file on disk; `None` for unsaved documents.
+    disk: Option<DiskState>,
+    /// The file changed on disk while this tab had unsaved edits.
+    conflict: bool,
 }
 
 impl Document {
     fn load(path: &Path) -> Result<Self, String> {
+        // Metadata first: if the file changes while it is read, the next check sees
+        // a newer timestamp and compares contents instead of missing the change.
+        let meta = fs::metadata(path).map_err(|e| format!("Cannot read: {e}"))?;
         let bytes = fs::read(path).map_err(|e| format!("Cannot read: {e}"))?;
+        let disk = DiskState::new(&meta, &bytes);
         let (bom, bytes) = match bytes.strip_prefix(b"\xEF\xBB\xBF") {
             Some(rest) => (true, rest.to_vec()),
             None => (false, bytes),
@@ -213,6 +252,8 @@ impl Document {
             dirty: false,
             bom,
             crlf,
+            disk: Some(disk),
+            conflict: false,
         })
     }
 
@@ -226,9 +267,13 @@ impl Document {
         } else {
             out.push_str(&self.text);
         }
-        fs::write(path, out).map_err(|e| format!("Cannot save: {e}"))?;
+        fs::write(path, &out).map_err(|e| format!("Cannot save: {e}"))?;
+        self.disk = fs::metadata(path)
+            .ok()
+            .map(|meta| DiskState::new(&meta, out.as_bytes()));
         self.path = Some(path.to_owned());
         self.dirty = false;
+        self.conflict = false;
         Ok(())
     }
 
@@ -334,6 +379,32 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
         assert_eq!(filtered, ["new-empty", "notes", "a.md"]);
         assert_eq!(everything, ["new-empty", "notes", "a.md", "photos", "b.png"]);
+    }
+
+    #[test]
+    fn disk_state_tells_edits_from_touches() {
+        let path = std::env::temp_dir().join(format!("tiny-editor-disk-{}.md", std::process::id()));
+        fs::write(&path, "one").unwrap();
+        let mut doc = Document::load(&path).unwrap();
+        let known = doc.disk.unwrap();
+
+        // Same bytes rewritten (as sync services do): content hash is unchanged.
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(&path, "one").unwrap();
+        assert_eq!(Document::load(&path).unwrap().disk.unwrap().hash, known.hash);
+
+        // A real edit from elsewhere: metadata and hash both change.
+        fs::write(&path, "one two").unwrap();
+        assert!(known.stale(&fs::metadata(&path).unwrap()));
+        assert_ne!(Document::load(&path).unwrap().disk.unwrap().hash, known.hash);
+
+        // Our own save records what is on disk, so it is not seen as a change.
+        doc.text = "mine".to_owned();
+        doc.write(&path).unwrap();
+        let saved = doc.disk.unwrap();
+        fs::remove_file(&path).ok();
+        assert!(!doc.conflict);
+        assert_eq!(saved.len, 4);
     }
 }
 
@@ -591,6 +662,7 @@ struct App {
     title: String,
     /// Selection last copied to the clipboard, to copy each selection only once.
     copied_selection: Option<(u64, std::ops::Range<usize>)>,
+    last_disk_check: Instant,
     #[cfg(target_os = "macos")]
     native_menu: Option<native_menu::NativeMenu>,
 }
@@ -620,6 +692,7 @@ impl App {
             allow_close: false,
             title: String::new(),
             copied_selection: None,
+            last_disk_check: Instant::now(),
             #[cfg(target_os = "macos")]
             native_menu: native_menu::NativeMenu::install(&cc.egui_ctx)
                 .inspect_err(|e| eprintln!("system menu unavailable, using in-window menu: {e}"))
@@ -691,6 +764,70 @@ impl App {
         }
     }
 
+    /// Replaces tab `i` with the file's current contents, keeping its tab identity.
+    fn reload(&mut self, i: usize) {
+        let Some(path) = self.docs[i].path.clone() else {
+            return;
+        };
+        match Document::load(&path) {
+            Ok(fresh) => {
+                let id = self.docs[i].id;
+                self.docs[i] = Document { id, ..fresh };
+            }
+            Err(e) => self.status = format!("{}: {e}", path.display()),
+        }
+    }
+
+    /// Picks up changes made to tab `i`'s file by someone else. An unedited tab is
+    /// reloaded; a tab with unsaved edits is flagged so neither version is lost.
+    fn check_disk(&mut self, i: usize) {
+        let doc = &mut self.docs[i];
+        let (Some(path), Some(known)) = (doc.path.clone(), doc.disk) else {
+            return;
+        };
+        // A missing file is ignored: sync services briefly remove files while
+        // replacing them, and the user may still want to save this copy.
+        let Ok(meta) = fs::metadata(&path) else {
+            return;
+        };
+        if !known.stale(&meta) {
+            return;
+        }
+        let Ok(fresh) = Document::load(&path) else {
+            return;
+        };
+        let current = fresh.disk.expect("loaded documents have a disk state");
+        if current.hash == known.hash {
+            doc.disk = Some(current); // only the timestamp changed
+            return;
+        }
+        let name = doc.name();
+        if !doc.dirty || doc.text == fresh.text {
+            let id = doc.id;
+            *doc = Document { id, ..fresh };
+            self.status = format!("Reloaded “{name}”: it changed on disk.");
+        } else {
+            doc.disk = Some(current);
+            doc.conflict = true;
+            self.status = format!("“{name}” changed on disk while you were editing it.");
+        }
+    }
+
+    fn check_all_disks(&mut self, ctx: &egui::Context) {
+        let regained_focus = ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::WindowFocused(true)))
+        });
+        if regained_focus || self.last_disk_check.elapsed() >= DISK_POLL {
+            self.last_disk_check = Instant::now();
+            for i in 0..self.docs.len() {
+                self.check_disk(i);
+            }
+        }
+        ctx.request_repaint_after(DISK_POLL);
+    }
+
     fn open_dialog(&mut self) {
         if let Some(paths) = self.dialog().pick_files() {
             for path in paths {
@@ -735,6 +872,17 @@ impl App {
 
     /// Saves the active tab. Returns `true` if the content was written to disk.
     fn save(&mut self, force_dialog: bool) -> bool {
+        if !force_dialog {
+            // Never silently overwrite a newer version made elsewhere.
+            self.check_disk(self.active);
+            if self.doc().conflict {
+                self.status = format!(
+                    "Not saved: “{}” changed on disk. Reload it or keep your version first.",
+                    self.doc().name()
+                );
+                return false;
+            }
+        }
         let path = match (&self.doc().path, force_dialog) {
             (Some(p), false) => p.clone(),
             _ => match self.dialog().set_file_name(self.doc().name()).save_file() {
@@ -1166,7 +1314,45 @@ impl App {
         );
     }
 
+    /// Shown above the editor when the file changed on disk under unsaved edits.
+    fn conflict_banner(&mut self, ui: &mut egui::Ui) {
+        if !self.doc().conflict {
+            return;
+        }
+        let warn = ui.visuals().warn_fg_color;
+        let mut reload = false;
+        let mut keep = false;
+        egui::Frame::new()
+            .fill(warn.gamma_multiply(0.12))
+            .inner_margin(6)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(
+                        warn,
+                        "⚠ This file was changed on disk (for example on another computer) \
+                         while you have unsaved edits here.",
+                    );
+                    reload = ui
+                        .button("Reload from Disk")
+                        .on_hover_text("Discard your unsaved edits and show the version on disk")
+                        .clicked();
+                    keep = ui
+                        .button("Keep My Version")
+                        .on_hover_text("Your next save replaces the version on disk")
+                        .clicked();
+                });
+            });
+        if reload {
+            self.reload(self.active);
+            self.status = "Reloaded from disk.".to_owned();
+        } else if keep {
+            self.docs[self.active].conflict = false;
+            self.status.clear();
+        }
+    }
+
     fn editor_panel(&mut self, ui: &mut egui::Ui) {
+        self.conflict_banner(ui);
         let font = FontId::new(
             self.settings.editor_size,
             FontFamily::Name(EDITOR_FAMILY.into()),
@@ -1432,6 +1618,7 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(Action::Quit);
         }
+        self.check_all_disks(&ctx);
         if self.pending.is_none() {
             self.shortcuts(&ctx);
         }
