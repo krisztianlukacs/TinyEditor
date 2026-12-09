@@ -20,6 +20,8 @@ const EXTENSIONS: [&str; 3] = ["md", "markdown", "txt"];
 const MAX_TREE_DEPTH: usize = 4;
 const MAX_TREE_ENTRIES: usize = 3000;
 const MIN_EDITOR_WIDTH: f32 = 260.0;
+/// Smallest and largest selectable font size, in points.
+const FONT_SIZE_RANGE: (f32, f32) = (8.0, 48.0);
 /// How often open files are checked for changes made by other programs or by sync
 /// (e.g. iCloud Drive bringing in an edit from another computer).
 const DISK_POLL: Duration = Duration::from_secs(2);
@@ -422,13 +424,15 @@ enum Command {
     PrevTab,
     ToggleFiles,
     TogglePreview,
+    FontBigger,
+    FontSmaller,
     Settings,
     Quit,
 }
 
 impl Command {
     /// Checked in this order, so Shift variants come before their plain counterparts.
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 13] = [
         Self::SaveAs,
         Self::Save,
         Self::Open,
@@ -438,6 +442,8 @@ impl Command {
         Self::NextTab,
         Self::ToggleFiles,
         Self::TogglePreview,
+        Self::FontBigger,
+        Self::FontSmaller,
         Self::Settings,
         Self::Quit,
     ];
@@ -454,6 +460,8 @@ impl Command {
             Self::PrevTab => "prev-tab",
             Self::ToggleFiles => "toggle-files",
             Self::TogglePreview => "toggle-preview",
+            Self::FontBigger => "font-bigger",
+            Self::FontSmaller => "font-smaller",
             Self::Settings => "settings",
             Self::Quit => "quit",
         }
@@ -470,6 +478,8 @@ impl Command {
             Self::PrevTab => (Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
             Self::ToggleFiles => (Modifiers::COMMAND, Key::B),
             Self::TogglePreview => (Modifiers::COMMAND, Key::P),
+            Self::FontBigger => (Modifiers::CTRL | Modifiers::SHIFT, Key::ArrowUp),
+            Self::FontSmaller => (Modifiers::CTRL | Modifiers::SHIFT, Key::ArrowDown),
             Self::Settings => (Modifiers::COMMAND, Key::Comma),
             Self::Quit => (Modifiers::COMMAND, Key::Q),
         };
@@ -510,6 +520,8 @@ mod native_menu {
             Command::PrevTab => (Modifiers::CONTROL | Modifiers::SHIFT, Code::Tab),
             Command::ToggleFiles => (Modifiers::META, Code::KeyB),
             Command::TogglePreview => (Modifiers::META, Code::KeyP),
+            Command::FontBigger => (Modifiers::CONTROL | Modifiers::SHIFT, Code::ArrowUp),
+            Command::FontSmaller => (Modifiers::CONTROL | Modifiers::SHIFT, Code::ArrowDown),
             Command::Settings => (Modifiers::META, Code::Comma),
             Command::Quit => (Modifiers::META, Code::KeyQ),
         };
@@ -577,7 +589,15 @@ mod native_menu {
             let view = Submenu::with_items(
                 "View",
                 true,
-                &[&files, &preview, &separator(), &appearance],
+                &[
+                    &files,
+                    &preview,
+                    &separator(),
+                    &item("Bigger Editor Text", Command::FontBigger),
+                    &item("Smaller Editor Text", Command::FontSmaller),
+                    &separator(),
+                    &appearance,
+                ],
             )?;
             let window = Submenu::with_items(
                 "Window",
@@ -982,6 +1002,11 @@ impl App {
         }
     }
 
+    fn step_editor_font(&mut self, step: f32) {
+        let size = (self.settings.editor_size + step).round();
+        self.settings.editor_size = size.clamp(FONT_SIZE_RANGE.0, FONT_SIZE_RANGE.1);
+    }
+
     fn run(&mut self, ctx: &egui::Context, command: Command) {
         match command {
             Command::New => self.add_doc(Document::default()),
@@ -997,6 +1022,8 @@ impl App {
             Command::PrevTab => self.switch_tab(-1),
             Command::ToggleFiles => self.settings.show_files = !self.settings.show_files,
             Command::TogglePreview => self.settings.show_preview = !self.settings.show_preview,
+            Command::FontBigger => self.step_editor_font(1.0),
+            Command::FontSmaller => self.step_editor_font(-1.0),
             Command::Settings => self.show_settings = !self.show_settings,
             Command::Quit => self.request(ctx, Action::Quit),
         }
@@ -1082,6 +1109,9 @@ impl App {
                 ui.separator();
                 self.menu_item(ui, "Next Tab", Command::NextTab);
                 self.menu_item(ui, "Previous Tab", Command::PrevTab);
+                ui.separator();
+                self.menu_item(ui, "Bigger Editor Text", Command::FontBigger);
+                self.menu_item(ui, "Smaller Editor Text", Command::FontSmaller);
                 ui.separator();
                 ui.menu_button("Appearance", |ui| {
                     for theme in Theme::ALL {
@@ -1601,7 +1631,7 @@ fn font_row(
             });
         ui.add(
             egui::DragValue::new(size)
-                .range(8.0..=48.0)
+                .range(FONT_SIZE_RANGE.0..=FONT_SIZE_RANGE.1)
                 .speed(0.25)
                 .suffix(" pt"),
         );

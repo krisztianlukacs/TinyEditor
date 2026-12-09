@@ -69,12 +69,18 @@ INSTALL_DIR="$HOME/Applications" ./install.sh
 | Cmd+W | Close tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Cmd+Shift+] / Cmd+Shift+[ | Next / previous tab |
+| Ctrl+Shift+Up / Ctrl+Shift+Down | Bigger / smaller editor text |
 | Cmd+B | Toggle file list |
 | Cmd+P | Toggle preview |
 | Cmd+, | Settings |
 | Cmd+Q | Quit |
 
 On Windows and Linux, Cmd is Ctrl.
+
+On macOS, Ctrl+Shift+Up and Ctrl+Shift+Down are taken by Mission Control and
+Application Windows while those shortcuts are enabled in System Settings →
+Keyboard → Keyboard Shortcuts → Mission Control. Turn them off there, or use
+View → Bigger / Smaller Editor Text.
 
 ## Settings
 

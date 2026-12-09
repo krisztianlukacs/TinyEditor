@@ -1,0 +1,45 @@
+# Changelog
+
+Notable changes to TinyEditor, newest first. There are no tagged releases yet;
+entries are grouped by the day they landed.
+
+## 2026-12-09
+
+### Added
+
+- Bigger and smaller editor text from the keyboard: Ctrl+Shift+Up and
+  Ctrl+Shift+Down, also under View → Bigger / Smaller Editor Text. On macOS the
+  key combination only reaches the app once the Mission Control shortcuts using
+  it are turned off in System Settings.
+
+## 2026-12-04
+
+### Added
+
+- Files that change on disk are picked up automatically. Open files are checked
+  every 2 seconds and when the window regains focus. An unedited tab reloads; a
+  tab with unsaved edits shows a bar to reload or keep your version, and Save
+  refuses to overwrite a newer file until one is chosen.
+
+## 2026-11-30
+
+First version.
+
+### Added
+
+- Split view with a live Markdown preview that can be hidden.
+- Tabs for several open files; the open tabs and the active one are restored on
+  the next launch.
+- File list rooted at a configurable home folder, with collapsible folders
+  (state remembered), a filter box, and a setting to list every file and folder
+  instead of only Markdown and text files.
+- System font and size selection, separately for the editor and the preview.
+- Light and dark theme: follows the system by default, can be pinned in Settings
+  or the View menu.
+- Menu bar: File, View and Window menus in the macOS system menu bar; File and
+  View menus inside the window on other platforms.
+- Copy on select in the editor, on by default, switchable in Settings.
+- Prompt for unsaved changes when closing a modified tab or quitting.
+- UTF-8 only reading and writing; byte-order mark and Windows line endings are
+  preserved on save.
+- `install.sh`, which builds a signed `TinyEditor.app` into Applications.
