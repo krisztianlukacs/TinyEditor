@@ -3820,9 +3820,11 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "eframe",
+ "egui",
  "egui_commonmark",
  "fontdb",
  "muda",
+ "pulldown-cmark",
  "rfd",
  "serde",
  "serde_json",

@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ use eframe::egui::{
     self, FontData, FontDefinitions, FontFamily, FontId, Key, KeyboardShortcut, Modifiers,
     TextStyle,
 };
-use egui_commonmark::{CommonMarkCache, CommonMarkScrollOptions, CommonMarkViewer};
+use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde::{Deserialize, Serialize};
 
 const EDITOR_FAMILY: &str = "editor";
@@ -76,6 +76,8 @@ struct Settings {
     preview_font: Option<String>,
     preview_size: f32,
     show_preview: bool,
+    /// Table of contents panel inside the preview.
+    show_toc: bool,
     show_files: bool,
     /// List every file and folder instead of only markdown/text files.
     show_all_files: bool,
@@ -98,6 +100,7 @@ impl Default for Settings {
             preview_font: None,
             preview_size: 15.0,
             show_preview: true,
+            show_toc: false,
             show_files: true,
             show_all_files: false,
             copy_on_select: true,
@@ -231,6 +234,8 @@ struct Document {
     disk: Option<DiskState>,
     /// The file changed on disk while this tab had unsaved edits.
     conflict: bool,
+    /// Keys of the sections collapsed in the preview (see `Section::key`).
+    collapsed: HashSet<String>,
 }
 
 impl Document {
@@ -256,6 +261,7 @@ impl Document {
             crlf,
             disk: Some(disk),
             conflict: false,
+            collapsed: HashSet::new(),
         })
     }
 
@@ -286,6 +292,101 @@ impl Document {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "untitled.md".to_owned())
     }
+}
+
+// -------------------------------------------------------------------- outline
+
+/// One heading of a document together with the text below it, up to the next heading.
+struct Section {
+    /// 1 to 6; 0 for the text before the first heading.
+    level: u8,
+    title: String,
+    /// Identifies the section while the document is edited: level, title and which
+    /// occurrence of that pair it is. Used to remember what is collapsed.
+    key: String,
+    /// Byte range of the text below the heading, the heading itself excluded.
+    body: std::ops::Range<usize>,
+}
+
+struct Outline {
+    /// In document order; the first is always the level-0 text before any heading.
+    sections: Vec<Section>,
+    /// Every `[label]: url` definition of the document. Sections are rendered one by
+    /// one, so each gets these appended to keep reference-style links working.
+    link_defs: String,
+}
+
+/// Splits a document at its top-level headings. Headings nested in quotes or lists
+/// and `#` lines inside code blocks do not start a section.
+fn outline(text: &str) -> Outline {
+    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_DEFINITION_LIST;
+    let parser = Parser::new_ext(text, options);
+
+    let mut def_spans: Vec<std::ops::Range<usize>> = parser
+        .reference_definitions()
+        .iter()
+        .map(|(_, def)| def.span.clone())
+        .collect();
+    def_spans.sort_by_key(|span| span.start);
+    let link_defs: String = def_spans
+        .into_iter()
+        .map(|span| format!("{}\n", text[span].trim_end()))
+        .collect();
+
+    let mut sections = vec![Section {
+        level: 0,
+        title: String::new(),
+        key: String::new(),
+        body: 0..0,
+    }];
+    let mut occurrences: HashMap<(u8, String), usize> = HashMap::new();
+    let mut depth = 0usize;
+    // Level, title so far and end offset of the top-level heading being read.
+    let mut heading: Option<(u8, String, usize)> = None;
+
+    for (event, range) in parser.into_offset_iter() {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) if depth == 0 => {
+                if let Some(previous) = sections.last_mut() {
+                    previous.body.end = range.start;
+                }
+                heading = Some((level as u8, String::new(), range.end));
+                depth += 1;
+            }
+            Event::End(TagEnd::Heading(_)) if depth == 1 && heading.is_some() => {
+                depth -= 1;
+                if let Some((level, title, end)) = heading.take() {
+                    let title = title.trim().to_owned();
+                    let nth = occurrences.entry((level, title.clone())).or_insert(0);
+                    *nth += 1;
+                    sections.push(Section {
+                        level,
+                        key: format!("{level}:{title}#{nth}"),
+                        title,
+                        body: end..end,
+                    });
+                }
+            }
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            Event::Text(part) | Event::Code(part) => {
+                if let Some((_, title, _)) = &mut heading {
+                    title.push_str(&part);
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(last) = sections.last_mut() {
+        last.body.end = text.len();
+    }
+    Outline { sections, link_defs }
 }
 
 // ------------------------------------------------------------------ file list
@@ -362,6 +463,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn outline_splits_at_top_level_headings_only() {
+        let text = "\
+intro
+
+# One
+
+text [a link][ref]
+
+```
+# not a heading
+```
+
+## Sub
+
+> # quoted heading
+
+Setext
+======
+
+# One
+
+[ref]: https://example.com
+";
+        let outline = outline(text);
+        let summary: Vec<(u8, &str, &str)> = outline
+            .sections
+            .iter()
+            .map(|s| (s.level, s.title.as_str(), s.key.as_str()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (0, "", ""),
+                (1, "One", "1:One#1"),
+                (2, "Sub", "2:Sub#1"),
+                (1, "Setext", "1:Setext#1"),
+                (1, "One", "1:One#2"),
+            ]
+        );
+        let body = |i: usize| &text[outline.sections[i].body.clone()];
+        assert_eq!(body(0).trim(), "intro");
+        assert!(body(1).contains("# not a heading"));
+        assert!(body(2).contains("quoted heading"));
+        assert_eq!(body(3).trim(), "");
+        assert_eq!(outline.link_defs, "[ref]: https://example.com\n");
+    }
+
+    #[test]
     fn scan_lists_empty_folders_but_not_unrelated_ones() {
         let root = std::env::temp_dir().join(format!("tiny-editor-scan-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -424,6 +573,7 @@ enum Command {
     PrevTab,
     ToggleFiles,
     TogglePreview,
+    ToggleToc,
     FontBigger,
     FontSmaller,
     Settings,
@@ -432,7 +582,7 @@ enum Command {
 
 impl Command {
     /// Checked in this order, so Shift variants come before their plain counterparts.
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::SaveAs,
         Self::Save,
         Self::Open,
@@ -442,6 +592,7 @@ impl Command {
         Self::NextTab,
         Self::ToggleFiles,
         Self::TogglePreview,
+        Self::ToggleToc,
         Self::FontBigger,
         Self::FontSmaller,
         Self::Settings,
@@ -460,6 +611,7 @@ impl Command {
             Self::PrevTab => "prev-tab",
             Self::ToggleFiles => "toggle-files",
             Self::TogglePreview => "toggle-preview",
+            Self::ToggleToc => "toggle-toc",
             Self::FontBigger => "font-bigger",
             Self::FontSmaller => "font-smaller",
             Self::Settings => "settings",
@@ -478,6 +630,7 @@ impl Command {
             Self::PrevTab => (Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
             Self::ToggleFiles => (Modifiers::COMMAND, Key::B),
             Self::TogglePreview => (Modifiers::COMMAND, Key::P),
+            Self::ToggleToc => (Modifiers::COMMAND, Key::T),
             Self::FontBigger => (Modifiers::CTRL | Modifiers::SHIFT, Key::ArrowUp),
             Self::FontSmaller => (Modifiers::CTRL | Modifiers::SHIFT, Key::ArrowDown),
             Self::Settings => (Modifiers::COMMAND, Key::Comma),
@@ -503,10 +656,11 @@ mod native_menu {
         _menu: Menu,
         files: CheckMenuItem,
         preview: CheckMenuItem,
+        toc: CheckMenuItem,
         themes: Vec<(Theme, CheckMenuItem)>,
         events: mpsc::Receiver<String>,
         /// State the check marks currently show; `None` forces a refresh.
-        shown: Option<(bool, bool, Theme)>,
+        shown: Option<(bool, bool, bool, Theme)>,
     }
 
     fn accelerator(command: Command) -> Accelerator {
@@ -520,6 +674,7 @@ mod native_menu {
             Command::PrevTab => (Modifiers::CONTROL | Modifiers::SHIFT, Code::Tab),
             Command::ToggleFiles => (Modifiers::META, Code::KeyB),
             Command::TogglePreview => (Modifiers::META, Code::KeyP),
+            Command::ToggleToc => (Modifiers::META, Code::KeyT),
             Command::FontBigger => (Modifiers::CONTROL | Modifiers::SHIFT, Code::ArrowUp),
             Command::FontSmaller => (Modifiers::CONTROL | Modifiers::SHIFT, Code::ArrowDown),
             Command::Settings => (Modifiers::META, Code::Comma),
@@ -574,6 +729,7 @@ mod native_menu {
 
             let files = check("File List", Command::ToggleFiles);
             let preview = check("Preview", Command::TogglePreview);
+            let toc = check("Table of Contents", Command::ToggleToc);
             let themes: Vec<(Theme, CheckMenuItem)> = Theme::ALL
                 .into_iter()
                 .map(|theme| {
@@ -592,6 +748,7 @@ mod native_menu {
                 &[
                     &files,
                     &preview,
+                    &toc,
                     &separator(),
                     &item("Bigger Editor Text", Command::FontBigger),
                     &item("Smaller Editor Text", Command::FontSmaller),
@@ -626,6 +783,7 @@ mod native_menu {
                 _menu: menu,
                 files,
                 preview,
+                toc,
                 themes,
                 events,
                 shown: None,
@@ -643,12 +801,18 @@ mod native_menu {
         }
 
         pub fn sync(&mut self, settings: &Settings) {
-            let state = (settings.show_files, settings.show_preview, settings.theme);
+            let state = (
+                settings.show_files,
+                settings.show_preview,
+                settings.show_toc,
+                settings.theme,
+            );
             if self.shown == Some(state) {
                 return;
             }
             self.files.set_checked(settings.show_files);
             self.preview.set_checked(settings.show_preview);
+            self.toc.set_checked(settings.show_toc);
             for (theme, item) in &self.themes {
                 item.set_checked(*theme == settings.theme);
             }
@@ -1022,6 +1186,11 @@ impl App {
             Command::PrevTab => self.switch_tab(-1),
             Command::ToggleFiles => self.settings.show_files = !self.settings.show_files,
             Command::TogglePreview => self.settings.show_preview = !self.settings.show_preview,
+            Command::ToggleToc => {
+                self.settings.show_toc = !self.settings.show_toc;
+                // The contents panel lives inside the preview.
+                self.settings.show_preview |= self.settings.show_toc;
+            }
             Command::FontBigger => self.step_editor_font(1.0),
             Command::FontSmaller => self.step_editor_font(-1.0),
             Command::Settings => self.show_settings = !self.show_settings,
@@ -1106,6 +1275,8 @@ impl App {
                 self.menu_item(ui, &files, Command::ToggleFiles);
                 let preview = check(self.settings.show_preview, "Preview");
                 self.menu_item(ui, &preview, Command::TogglePreview);
+                let toc = check(self.settings.show_toc, "Table of Contents");
+                self.menu_item(ui, &toc, Command::ToggleToc);
                 ui.separator();
                 self.menu_item(ui, "Next Tab", Command::NextTab);
                 self.menu_item(ui, "Previous Tab", Command::PrevTab);
@@ -1140,7 +1311,7 @@ impl App {
                         if tab.clicked() {
                             activate = Some(i);
                         }
-                        let close_button = ui.small_button("✕").on_hover_text("Close tab (Cmd+W)");
+                        let close_button = ui.small_button("×").on_hover_text("Close tab (Cmd+W)");
                         if close_button.clicked() || tab.middle_clicked() {
                             close = Some(doc.id);
                         }
@@ -1218,7 +1389,7 @@ impl App {
                     .desired_width(ui.available_width() - clear_width),
             );
             if !self.file_filter.is_empty()
-                && ui.small_button("✕").on_hover_text("Clear filter").clicked()
+                && ui.small_button("×").on_hover_text("Clear filter").clicked()
             {
                 self.file_filter.clear();
             }
@@ -1315,33 +1486,153 @@ impl App {
     }
 
     fn preview_panel(&mut self, ui: &mut egui::Ui) {
-        if panel_header(ui, "Preview", "Hide preview (Cmd+P)", |_| {}) {
+        // Some(true) collapses every section, Some(false) expands them.
+        let mut set_all = None;
+        let show_toc = &mut self.settings.show_toc;
+        let close = panel_header(ui, "Preview", "Hide preview (Cmd+P)", |ui| {
+            ui.toggle_value(show_toc, "Contents")
+                .on_hover_text("Table of contents (Cmd+T)");
+            if ui.small_button("Collapse All").clicked() {
+                set_all = Some(true);
+            }
+            if ui.small_button("Expand All").clicked() {
+                set_all = Some(false);
+            }
+        });
+        if close {
             self.settings.show_preview = false;
         }
+
         let size = self.settings.preview_size;
+        let heading_size = size * 1.5;
         let family = FontFamily::Name(PREVIEW_FAMILY.into());
         let styles = &mut ui.style_mut().text_styles;
         styles.insert(TextStyle::Body, FontId::new(size, family.clone()));
-        styles.insert(TextStyle::Heading, FontId::new(size * 1.5, family.clone()));
+        styles.insert(TextStyle::Heading, FontId::new(heading_size, family.clone()));
         styles.insert(TextStyle::Small, FontId::new(size * 0.75, family));
         styles.insert(
             TextStyle::Monospace,
             FontId::new(size * 0.92, FontFamily::Monospace),
         );
 
-        // Relative image links resolve against the open file's folder.
-        let doc = &self.docs[self.active];
-        let mut viewer = CommonMarkViewer::new();
-        if let Some(dir) = doc.path.as_deref().and_then(Path::parent) {
-            viewer = viewer.default_implicit_uri_scheme(format!("file://{}/", dir.display()));
+        let doc = &mut self.docs[self.active];
+        let Outline { sections, link_defs } = outline(&doc.text);
+        if let Some(collapse) = set_all {
+            doc.collapsed.clear();
+            if collapse {
+                let keys = sections.iter().filter(|s| s.level > 0).map(|s| s.key.clone());
+                doc.collapsed.extend(keys);
+            }
         }
-        viewer.show_scrollable(
-            egui::Id::unique(("preview_scroll", doc.id)),
-            ui,
-            &mut self.cache,
-            &CommonMarkScrollOptions::default(),
-            &doc.text,
-        );
+
+        // Table of contents: slides in from the right edge of the preview.
+        let mut jump = None;
+        egui::Panel::right("toc")
+            .resizable(true)
+            .default_size(200.0)
+            .show_collapsible(ui, &mut self.settings.show_toc, |ui| {
+                ui.add_space(4.0);
+                ui.strong("Contents");
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt("toc_scroll")
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        let top = sections.iter().map(|s| s.level).filter(|l| *l > 0).min();
+                        let Some(top) = top else {
+                            ui.weak("No headings.");
+                            return;
+                        };
+                        for (i, section) in sections.iter().enumerate() {
+                            if section.level == 0 {
+                                continue;
+                            }
+                            ui.horizontal(|ui| {
+                                ui.add_space((section.level - top) as f32 * 12.0);
+                                let entry = egui::Label::new(&section.title)
+                                    .selectable(false)
+                                    .truncate()
+                                    .sense(egui::Sense::click());
+                                if ui
+                                    .add(entry)
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    jump = Some(i);
+                                }
+                            });
+                        }
+                    });
+            });
+        if let Some(target) = jump {
+            // Open the target and every collapsed ancestor so it can be shown.
+            let mut level = sections[target].level + 1;
+            for section in sections[..=target].iter().rev() {
+                if section.level > 0 && section.level < level {
+                    doc.collapsed.remove(&section.key);
+                    level = section.level;
+                }
+            }
+        }
+
+        // Relative image links resolve against the open file's folder.
+        let image_base = doc
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|dir| format!("file://{}/", dir.display()));
+        let cache = &mut self.cache;
+        let mut toggled = None;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(("preview_scroll", doc.id))
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        // Level of the nearest collapsed heading; deeper ones are hidden.
+                        let mut hidden_below: Option<u8> = None;
+                        for (i, section) in sections.iter().enumerate() {
+                            if section.level > 0 {
+                                if hidden_below.is_some_and(|level| section.level > level) {
+                                    continue;
+                                }
+                                let collapsed = doc.collapsed.contains(&section.key);
+                                hidden_below = collapsed.then_some(section.level);
+                                let row = heading_row(ui, section, collapsed, size, heading_size);
+                                if row.clicked() {
+                                    toggled = Some(section.key.clone());
+                                }
+                                if jump == Some(i) {
+                                    row.scroll_to_me(Some(egui::Align::TOP));
+                                }
+                                if collapsed {
+                                    continue;
+                                }
+                            }
+                            let body = &doc.text[section.body.clone()];
+                            if body.trim().is_empty() {
+                                continue;
+                            }
+                            let mut viewer = CommonMarkViewer::new();
+                            if let Some(base) = &image_base {
+                                viewer = viewer.default_implicit_uri_scheme(base.clone());
+                            }
+                            ui.push_id(i, |ui| {
+                                if link_defs.is_empty() {
+                                    viewer.show(ui, cache, body);
+                                } else {
+                                    viewer.show(ui, cache, &format!("{body}\n\n{link_defs}"));
+                                }
+                            });
+                        }
+                    });
+            });
+        if let Some(key) = toggled {
+            if !doc.collapsed.remove(&key) {
+                doc.collapsed.insert(key);
+            }
+        }
     }
 
     /// Shown above the editor when the file changed on disk under unsaved edits.
@@ -1588,11 +1879,53 @@ fn panel_header(
         ui.strong(title);
         extra(ui);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            close = ui.small_button("✕").on_hover_text(close_hint).clicked();
+            close = ui.small_button("×").on_hover_text(close_hint).clicked();
         });
     });
     ui.separator();
     close
+}
+
+/// A section heading in the preview: an arrow and the title, clickable to fold or
+/// unfold the section. Sized like the Markdown viewer sizes its own headings.
+fn heading_row(
+    ui: &mut egui::Ui,
+    section: &Section,
+    collapsed: bool,
+    body_size: f32,
+    heading_size: f32,
+) -> egui::Response {
+    let (factor, strong) = match section.level {
+        1 => (1.0, true),
+        2 => (0.835, true),
+        3 => (0.668, true),
+        4 => (0.501, true),
+        5 => (0.334, false),
+        _ => (0.167, false),
+    };
+    let size = body_size + (heading_size - body_size) * factor;
+    ui.add_space(size * 0.5);
+    let row = ui
+        .horizontal(|ui| {
+            // The same triangle egui draws for its own collapsible headers.
+            let (_, arrow) =
+                ui.allocate_exact_size(egui::Vec2::splat(body_size), egui::Sense::click());
+            let openness = if collapsed { 0.0 } else { 1.0 };
+            egui::collapsing_header::paint_default_icon(ui, openness, &arrow);
+            let mut title = egui::RichText::new(&section.title).size(size);
+            if strong {
+                title = title.strong();
+            }
+            let title = egui::Label::new(title)
+                .selectable(false)
+                .wrap()
+                .sense(egui::Sense::click());
+            arrow | ui.add(title)
+        })
+        .inner
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    ui.add_space(size * 0.2);
+    row
 }
 
 fn font_row(

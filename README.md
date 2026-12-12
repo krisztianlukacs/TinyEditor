@@ -7,6 +7,8 @@ One binary, no web view, no JavaScript.
 
 - **Split view** – editor on the left, live Markdown preview on the right. The
   preview can be hidden.
+- **Outline** – click a heading in the preview to fold or unfold its section; a
+  table of contents slides in from the side and jumps to any heading.
 - **Tabs** – open several files at once. The open tabs and the active one are
   restored on the next launch.
 - **File list** – a tree rooted at a configurable home folder, with collapsible
@@ -72,6 +74,7 @@ INSTALL_DIR="$HOME/Applications" ./install.sh
 | Ctrl+Shift+Up / Ctrl+Shift+Down | Bigger / smaller editor text |
 | Cmd+B | Toggle file list |
 | Cmd+P | Toggle preview |
+| Cmd+T | Toggle table of contents |
 | Cmd+, | Settings |
 | Cmd+Q | Quit |
 
@@ -104,7 +107,10 @@ Set `TINY_EDITOR_CONFIG` to use a different file.
   selection replaces what was on the clipboard. Preview text is not auto-copied.
 - Opening a file from Finder (double-click, "Open With") is not supported; pass
   the path as an argument or open it from inside the app.
-- Untitled tabs that were never saved are not restored after a restart.
+- Untitled tabs that were never saved are not restored after a restart, and
+  neither is which preview sections were collapsed.
+- Headings in the preview are drawn as plain text: bold, code or links inside a
+  heading lose their formatting.
 - The file list goes four folder levels deep and stops after 3000 entries.
 - Only the regular face of a chosen font is loaded, so bold and italic in the
   preview may not use true bold and italic faces.
