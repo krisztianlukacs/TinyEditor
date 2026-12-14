@@ -3824,6 +3824,7 @@ dependencies = [
  "egui_commonmark",
  "fontdb",
  "muda",
+ "objc2 0.5.3",
  "pulldown-cmark",
  "rfd",
  "serde",

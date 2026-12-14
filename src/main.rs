@@ -821,6 +821,99 @@ mod native_menu {
     }
 }
 
+/// Files handed over by macOS: "Open With" and double-click in Finder, or a file
+/// dropped on the Dock icon. They arrive as an `application:openURLs:` call on the
+/// application delegate, which belongs to winit and does not implement it, so the
+/// method is added to winit's delegate class at run time.
+#[cfg(target_os = "macos")]
+mod finder_open {
+    use std::ffi::{CStr, c_char};
+    use std::path::PathBuf;
+    use std::sync::{Mutex, OnceLock};
+
+    use eframe::egui;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
+    use objc2::{class, msg_send, sel};
+
+    static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    static WAKE: OnceLock<egui::Context> = OnceLock::new();
+
+    type OpenUrls = extern "C" fn(&AnyObject, Sel, &AnyObject, &AnyObject);
+
+    extern "C" fn open_urls(_this: &AnyObject, _cmd: Sel, _app: &AnyObject, urls: &AnyObject) {
+        let mut paths = Vec::new();
+        // SAFETY: AppKit passes an NSArray of NSURL; the messages sent are part of
+        // those classes and the returned C string is copied before returning.
+        unsafe {
+            let count: usize = msg_send![urls, count];
+            for i in 0..count {
+                let url: *mut AnyObject = msg_send![urls, objectAtIndex: i];
+                if url.is_null() {
+                    continue;
+                }
+                let path: *mut AnyObject = msg_send![url, path];
+                if path.is_null() {
+                    continue;
+                }
+                let utf8: *const c_char = msg_send![path, UTF8String];
+                if !utf8.is_null() {
+                    let path = CStr::from_ptr(utf8).to_string_lossy().into_owned();
+                    paths.push(PathBuf::from(path));
+                }
+            }
+        }
+        if let Ok(mut opened) = OPENED.lock() {
+            opened.extend(paths);
+        }
+        if let Some(ctx) = WAKE.get() {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Call after the event loop is built (winit's delegate exists) and before it
+    /// runs (the file a launch was started with is delivered during launch).
+    /// Returns `false` if the hook could not be installed.
+    pub fn install() -> bool {
+        let Some(class) = AnyClass::get("WinitApplicationDelegate") else {
+            return false;
+        };
+        // SAFETY: the function matches the signature and type encoding given for
+        // `application:openURLs:` (void; self, _cmd, two objects).
+        unsafe {
+            let imp: unsafe extern "C" fn() = std::mem::transmute(open_urls as OpenUrls);
+            let added = objc2::ffi::class_addMethod(
+                class as *const AnyClass as *mut _,
+                sel!(application:openURLs:).as_ptr(),
+                Some(imp),
+                c"v@:@@".as_ptr(),
+            );
+            // Set the delegate again so AppKit sees what it now responds to.
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let delegate: *mut AnyObject = msg_send![app, delegate];
+            if let Some(delegate) = Retained::retain(delegate) {
+                let none: *const AnyObject = std::ptr::null();
+                let _: () = msg_send![app, setDelegate: none];
+                let _: () = msg_send![app, setDelegate: &*delegate];
+            }
+            Bool::from_raw(added).as_bool()
+        }
+    }
+
+    /// Lets an arriving file wake the UI.
+    pub fn wake_with(ctx: &egui::Context) {
+        let _ = WAKE.set(ctx.clone());
+    }
+
+    /// The files received since the last call.
+    pub fn take() -> Vec<PathBuf> {
+        OPENED
+            .lock()
+            .map(|mut opened| std::mem::take(&mut *opened))
+            .unwrap_or_default()
+    }
+}
+
 #[derive(Clone)]
 enum Action {
     CloseTab(u64),
@@ -858,6 +951,8 @@ impl App {
             .then(SystemFonts::load);
         apply_fonts(&cc.egui_ctx, &settings, sys.as_ref());
         cc.egui_ctx.set_theme(settings.theme.preference());
+        #[cfg(target_os = "macos")]
+        finder_open::wake_with(&cc.egui_ctx);
 
         let mut app = Self {
             settings,
@@ -1972,6 +2067,21 @@ fn font_row(
 }
 
 impl eframe::App for App {
+    /// Runs before every frame and also while the window is hidden, so a file
+    /// opened from Finder is picked up even when the window is minimised.
+    #[cfg(target_os = "macos")]
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let paths = finder_open::take();
+        if paths.is_empty() {
+            return;
+        }
+        for path in paths {
+            self.open(&path);
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let before = self.settings.clone();
@@ -2030,18 +2140,32 @@ fn main() -> eframe::Result {
             .with_title("TinyEditor")
             .with_inner_size([1100.0, 720.0])
             .with_min_inner_size([520.0, 320.0]),
-        // The default macOS menu's Cmd+Q would quit without asking; disable it so
-        // Cmd+Q reaches us and goes through the unsaved-changes prompt.
-        #[cfg(target_os = "macos")]
-        event_loop_builder: Some(Box::new(|builder| {
-            use winit::platform::macos::EventLoopBuilderExtMacOS as _;
-            builder.with_default_menu(false);
-        })),
         ..Default::default()
     };
-    eframe::run_native(
-        "TinyEditor",
-        options,
-        Box::new(|cc| Ok(Box::new(App::new(cc)))),
-    )
+    let creator: eframe::AppCreator<'_> = Box::new(|cc| Ok(Box::new(App::new(cc))));
+    run(options, creator)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run(options: eframe::NativeOptions, creator: eframe::AppCreator<'_>) -> eframe::Result {
+    eframe::run_native("TinyEditor", options, creator)
+}
+
+/// On macOS the event loop is built here rather than by eframe, because the Finder
+/// hook has to go in after the loop exists and before it starts running.
+#[cfg(target_os = "macos")]
+fn run(options: eframe::NativeOptions, creator: eframe::AppCreator<'_>) -> eframe::Result {
+    use winit::platform::macos::EventLoopBuilderExtMacOS as _;
+
+    let mut builder = winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event();
+    // The default macOS menu's Cmd+Q would quit without asking; disable it so
+    // Cmd+Q reaches us and goes through the unsaved-changes prompt.
+    builder.with_default_menu(false);
+    let event_loop = builder.build()?;
+    if !finder_open::install() {
+        eprintln!("cannot receive files from Finder: winit's app delegate was not found");
+    }
+    let mut app = eframe::create_native("TinyEditor", options, creator, &event_loop);
+    event_loop.run_app(&mut app)?;
+    Ok(())
 }

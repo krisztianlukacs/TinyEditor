@@ -3,6 +3,20 @@
 Notable changes to TinyEditor, newest first. There are no tagged releases yet;
 entries are grouped by the day they landed.
 
+## 2026-12-14
+
+### Added
+
+- TinyEditor can be chosen in Finder for Markdown and plain text files: "Open
+  With", double-click once it is the default app, and dropping a file on the Dock
+  icon all open the file in a tab. `install.sh` registers the app for `.md`,
+  `.markdown` and `.txt`.
+
+### Fixed
+
+- Opening a file from Finder failed with "TinyEditor cannot open files in the
+  Markdown format".
+
 ## 2026-12-12
 
 ### Added

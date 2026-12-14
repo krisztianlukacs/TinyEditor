@@ -6,9 +6,9 @@
 #   INSTALL_DIR="$HOME/Applications" ./install.sh
 set -euo pipefail
 
-APP_NAME="TinyEditor"
+APP_NAME="${APP_NAME:-TinyEditor}"
 BIN_NAME="tiny-editor"
-BUNDLE_ID="local.tinyeditor.app"
+BUNDLE_ID="${BUNDLE_ID:-local.tinyeditor.app}"
 IDENTITY="${CODESIGN_IDENTITY:--}" # "-" = ad-hoc signature
 
 cd "$(dirname "$0")"
@@ -52,6 +52,37 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Markdown Document</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Default</string>
+            <key>LSItemContentTypes</key>
+            <array><string>net.daringfireball.markdown</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Plain Text Document</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Default</string>
+            <key>LSItemContentTypes</key>
+            <array><string>public.plain-text</string></array>
+        </dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>net.daringfireball.markdown</string>
+            <key>UTTypeDescription</key><string>Markdown Document</string>
+            <key>UTTypeConformsTo</key>
+            <array><string>public.plain-text</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array><string>md</string><string>markdown</string></array>
+            </dict>
+        </dict>
+    </array>
     <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>
@@ -77,5 +108,11 @@ rm -rf "$DEST"
 ditto "$APP" "$DEST"
 xattr -dr com.apple.quarantine "$DEST" 2> /dev/null || true
 codesign --verify --strict "$DEST"
+
+# Tell Launch Services about the bundle so Finder offers it for .md and .txt files.
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [[ -x "$LSREGISTER" ]]; then
+    "$LSREGISTER" -f "$DEST"
+fi
 
 echo "Done. Launch with: open -a $APP_NAME   (or from Launchpad / Spotlight)"

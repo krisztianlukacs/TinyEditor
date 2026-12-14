@@ -60,6 +60,12 @@ CODESIGN_IDENTITY="Developer ID Application: Name (TEAMID)" ./install.sh
 INSTALL_DIR="$HOME/Applications" ./install.sh
 ```
 
+### Default app for Markdown and text files
+
+After installing, select a `.md` file in Finder, press Cmd+I, pick TinyEditor
+under "Open with" and click "Change All…". Repeat with a `.txt` file. From then
+on double-clicking such a file opens it in a TinyEditor tab.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
@@ -105,8 +111,6 @@ Set `TINY_EDITOR_CONFIG` to use a different file.
   swallowed before reaching the editor. The shortcuts themselves work.
 - With copy on select enabled you cannot select text and then paste over it: the
   selection replaces what was on the clipboard. Preview text is not auto-copied.
-- Opening a file from Finder (double-click, "Open With") is not supported; pass
-  the path as an argument or open it from inside the app.
 - Untitled tabs that were never saved are not restored after a restart, and
   neither is which preview sections were collapsed.
 - Headings in the preview are drawn as plain text: bold, code or links inside a
