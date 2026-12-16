@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Changelog | TinyEditor</title>
+<meta name="description" content="What changed in TinyEditor, one entry per day, newest first. All times are UTC.">
+<link rel="canonical" href="https://editor.tinyapplication.com/changelog/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TinyEditor">
+<meta property="og:title" content="Changelog | TinyEditor">
+<meta property="og:description" content="What changed in TinyEditor, one entry per day, newest first. All times are UTC.">
+<meta property="og:url" content="https://editor.tinyapplication.com/changelog/">
+<link rel="icon" href="/icons/logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f5f1e8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15130f" media="(prefers-color-scheme: dark)">
+<link rel="alternate" type="application/atom+xml" title="TinyEditor changelog" href="/changelog/feed.xml">
+<script src="/assets/theme-init.js"></script>
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/"><img src="/icons/logo.svg" alt="" width="28" height="28"><span>TinyEditor</span></a>
+    <nav class="nav" aria-label="Main"><a href="/download/">Download</a><a href="/changelog/" aria-current="page">Changelog</a><a href="/privacy/">Privacy</a></nav>
+    <div class="theme-switch" role="group" aria-label="Colour theme">
+      <button type="button" data-mode="light" aria-pressed="false">Light</button>
+      <button type="button" data-mode="dark" aria-pressed="false">Dark</button>
+      <button type="button" data-mode="auto" aria-pressed="true">Auto</button>
+    </div>
+  </div>
+</header>
+<main id="main">
+<div class="narrow page-head">
+  <h1>Changelog</h1>
+  <p>One section per day, newest first. All dates and times are UTC. <a class="cl-feed" href="/changelog/feed.xml">Atom feed</a></p>
+</div>
+<div class="narrow page-body" id="changelog">
+<section class="cl-day" id="2026-12-16">
+<h2><a href="#2026-12-16">2026-12-16</a><small>UTC</small></h2>
+<article class="cl-entry">
+<h3><span class="cl-time">12:56 UTC</span>Website and downloadable releases</h3>
+<p>Version: 0.1.0 → 0.1.1</p>
+<h4>Added</h4>
+<ul><li>A website at https://editor.tinyapplication.com with a download page and this changelog (also as an Atom feed).</li><li>Releases can be published as a disk image for Apple Silicon Macs. The download page shows the size and SHA-256 of every file and explains how to open an app that is not notarized by Apple.</li></ul>
+<h4>Changed</h4>
+<ul><li><code>install.sh</code> builds the app bundle through the new <code>scripts/bundle-mac.sh</code>; the installed app is the same as before.</li><li>The changelog moved from <code>CHANGELOG.md</code> to one file per day in <code>docs/tinyeditor/changelog/</code>.</li></ul>
+</article>
+<article class="cl-entry">
+<h3><span class="cl-time">12:36 UTC</span>Tab groups and drag to reorder</h3>
+<h4>Added</h4>
+<ul><li>Tab groups: right-click a tab and choose "Add to New Group" or "Move to …" to put tabs into a named, coloured group. Clicking the group label collapses or expands the group; a collapsed group still shows the tab being edited. Right-click the label to rename or recolour the group, ungroup it or close its tabs. Groups are restored on the next launch.</li><li>Tabs can be reordered by dragging. Dropping a tab between the tabs of a group or onto a group label adds it to that group; dragging a group label moves the whole group.</li></ul>
+</article>
+<article class="cl-entry">
+<h3><span class="cl-time">12:29 UTC</span>Find in the document</h3>
+<h4>Added</h4>
+<ul><li>Find in the document: Cmd+F opens a search bar above the editor (searching for the selected text, if any). All matches are highlighted, the current one more strongly, with an "n of N" counter. Enter or Cmd+G goes to the next match, Cmd+Shift+G to the previous one, Esc closes the bar and leaves the match selected. Case is ignored unless "Aa" is switched on.</li><li>An Edit menu in the menu bar with Find…, Find Next and Find Previous.</li></ul>
+</article>
+</section>
+<section class="cl-day" id="2026-12-14">
+<h2><a href="#2026-12-14">2026-12-14</a><small>UTC</small></h2>
+<article class="cl-entry">
+<h3><span class="cl-time">16:48 UTC</span>Open files from Finder</h3>
+<h4>Added</h4>
+<ul><li>TinyEditor can be chosen in Finder for Markdown and plain text files: "Open With", double-click once it is the default app, and dropping a file on the Dock icon all open the file in a tab. <code>install.sh</code> registers the app for <code>.md</code>, <code>.markdown</code> and <code>.txt</code>.</li></ul>
+<h4>Fixed</h4>
+<ul><li>Opening a file from Finder failed with "TinyEditor cannot open files in the Markdown format".</li></ul>
+</article>
+</section>
+<section class="cl-day" id="2026-12-12">
+<h2><a href="#2026-12-12">2026-12-12</a><small>UTC</small></h2>
+<article class="cl-entry">
+<h3><span class="cl-time">18:30 UTC</span>Collapsible sections and table of contents</h3>
+<h4>Added</h4>
+<ul><li>Collapsible sections in the preview: click a heading to fold or unfold the text below it, including its sub-sections. Collapse All and Expand All sit in the preview header.</li><li>Table of contents: a panel that slides in from the right edge of the preview (Cmd+T, the Contents button, or View → Table of Contents). Clicking an entry scrolls the preview to that heading and unfolds it.</li></ul>
+<h4>Fixed</h4>
+<ul><li>Close buttons, the file list's refresh button and the copy button on code blocks were drawn as empty boxes because the symbol fonts were missing.</li></ul>
+</article>
+</section>
+<section class="cl-day" id="2026-12-09">
+<h2><a href="#2026-12-09">2026-12-09</a><small>UTC</small></h2>
+<article class="cl-entry">
+<h3><span class="cl-time">13:47 UTC</span>Editor font size shortcuts</h3>
+<h4>Added</h4>
+<ul><li>Bigger and smaller editor text from the keyboard: Ctrl+Shift+Up and Ctrl+Shift+Down, also under View → Bigger / Smaller Editor Text. On macOS the key combination only reaches the app once the Mission Control shortcuts using it are turned off in System Settings.</li></ul>
+</article>
+</section>
+<section class="cl-day" id="2026-12-04">
+<h2><a href="#2026-12-04">2026-12-04</a><small>UTC</small></h2>
+<article class="cl-entry">
+<h3><span class="cl-time">18:03 UTC</span>Reload files that change on disk</h3>
+<h4>Added</h4>
+<ul><li>Files that change on disk are picked up automatically. Open files are checked every 2 seconds and when the window regains focus. An unedited tab reloads; a tab with unsaved edits shows a bar to reload or keep your version, and Save refuses to overwrite a newer file until one is chosen.</li></ul>
+</article>
+</section>
+<section class="cl-day" id="2026-11-30">
+<h2><a href="#2026-11-30">2026-11-30</a><small>UTC</small></h2>
+<article class="cl-entry">
+<h3><span class="cl-time">22:04 UTC</span>First version</h3>
+<p>First version.</p>
+<h4>Added</h4>
+<ul><li>Split view with a live Markdown preview that can be hidden.</li><li>Tabs for several open files; the open tabs and the active one are restored on the next launch.</li><li>File list rooted at a configurable home folder, with collapsible folders (state remembered), a filter box, and a setting to list every file and folder instead of only Markdown and text files.</li><li>System font and size selection, separately for the editor and the preview.</li><li>Light and dark theme: follows the system by default, can be pinned in Settings or the View menu.</li><li>Menu bar: File, View and Window menus in the macOS system menu bar; File and View menus inside the window on other platforms.</li><li>Copy on select in the editor, on by default, switchable in Settings.</li><li>Prompt for unsaved changes when closing a modified tab or quitting.</li><li>UTF-8 only reading and writing; byte-order mark and Windows line endings are preserved on save.</li><li><code>install.sh</code>, which builds a signed <code>TinyEditor.app</code> into Applications.</li></ul>
+</article>
+</section>
+</div>
+
+</main>
+<footer class="site-footer">
+  <div class="wrap foot">
+    <div class="foot-id">TinyEditor 0.1.1</div>
+    <nav aria-label="Footer">
+      <a href="https://github.com/krisztianlukacs/TinyEditor">Source on GitHub</a>
+      <a href="/changelog/">Changelog</a>
+      <a href="/privacy/">Privacy</a>
+    </nav>
+    <div class="foot-copy">&copy; 2026 Webb &amp; Flow Ltd</div>
+  </div>
+</footer>
+<script src="/assets/site.js" defer></script>
+</body>
+</html>

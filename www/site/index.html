@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyEditor, a small native Markdown editor for macOS</title>
+<meta name="description" content="TinyEditor is a small, fast Markdown editor for macOS, written in Rust. One binary, no web view, no account. Split view with live preview, tabs, find, light and dark.">
+<link rel="canonical" href="https://editor.tinyapplication.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TinyEditor">
+<meta property="og:title" content="TinyEditor, a small native Markdown editor for macOS">
+<meta property="og:description" content="TinyEditor is a small, fast Markdown editor for macOS, written in Rust. One binary, no web view, no account. Split view with live preview, tabs, find, light and dark.">
+<meta property="og:url" content="https://editor.tinyapplication.com/">
+<link rel="icon" href="/icons/logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f5f1e8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15130f" media="(prefers-color-scheme: dark)">
+<script src="/assets/theme-init.js"></script>
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/"><img src="/icons/logo.svg" alt="" width="28" height="28"><span>TinyEditor</span></a>
+    <nav class="nav" aria-label="Main"><a href="/download/">Download</a><a href="/changelog/">Changelog</a><a href="/privacy/">Privacy</a></nav>
+    <div class="theme-switch" role="group" aria-label="Colour theme">
+      <button type="button" data-mode="light" aria-pressed="false">Light</button>
+      <button type="button" data-mode="dark" aria-pressed="false">Dark</button>
+      <button type="button" data-mode="auto" aria-pressed="true">Auto</button>
+    </div>
+  </div>
+</header>
+<main id="main">
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">Markdown editor for macOS</p>
+      <h1>Small, native, and <em>quick</em> to open.</h1>
+      <p class="lede">TinyEditor is a Markdown editor written in Rust. One binary, no web view, no account. Type on the left, read the result on the right, and get on with your day.</p>
+      <div class="cta">
+        <a class="btn big" id="home-download" href="/download/"><span>Download for macOS</span><small data-dl-version>See the download page</small></a>
+        <a class="btn ghost" href="https://github.com/krisztianlukacs/TinyEditor">View the source</a>
+      </div>
+      <p class="cta-note">Free to download, source on GitHub. Not notarized by Apple yet: the <a href="/download/#first-open">download page</a> explains the first launch.</p>
+    </div>
+    <div class="window-art">
+<svg viewBox="0 0 600 380" role="img" aria-label="Illustration of the TinyEditor window: Markdown source on the left, the rendered preview on the right">
+  <rect class="w-frame" x="2" y="2" width="596" height="376" rx="14"/>
+  <path class="w-bar" d="M2 16a14 14 0 0 1 14-14h568a14 14 0 0 1 14 14v26H2z"/>
+  <circle class="w-dot-1" cx="22" cy="22" r="6"/><circle class="w-dot-2" cx="42" cy="22" r="6"/><circle class="w-dot-3" cx="62" cy="22" r="6"/>
+  <rect class="w-tab" x="88" y="10" width="112" height="26" rx="6"/>
+  <rect class="w-tab-2" x="206" y="10" width="96" height="26" rx="6"/>
+  <rect class="w-mut" x="100" y="21" width="70" height="5" rx="2.5" opacity=".5"/>
+  <rect class="w-acc" x="218" y="21" width="56" height="5" rx="2.5" opacity=".7"/>
+  <rect class="w-side" x="2" y="42" width="86" height="336"/>
+  <rect class="w-line" x="14" y="60" width="52" height="6" rx="3"/>
+  <rect class="w-line" x="22" y="78" width="46" height="6" rx="3"/>
+  <rect class="w-acc" x="22" y="96" width="50" height="6" rx="3" opacity=".7"/>
+  <rect class="w-line" x="14" y="114" width="40" height="6" rx="3"/>
+  <rect class="w-line" x="22" y="132" width="54" height="6" rx="3"/>
+  <line class="w-divider" x1="318" y1="42" x2="318" y2="378"/>
+  <g class="w-text">
+    <text x="104" y="76"><tspan class="w-acc"># </tspan>Trip notes</text>
+    <text x="104" y="104" class="w-mut" font-weight="400">Plain text, <tspan class="w-text">**fast**</tspan></text>
+    <text x="104" y="128" class="w-mut" font-weight="400">and nothing in the way.</text>
+    <text x="104" y="164"><tspan class="w-acc">## </tspan>Packing</text>
+    <text x="104" y="192" class="w-mut" font-weight="400"><tspan class="w-acc">- </tspan>passport</text>
+    <text x="104" y="214" class="w-mut" font-weight="400"><tspan class="w-acc">- </tspan>charger</text>
+    <text x="104" y="236" class="w-mut" font-weight="400"><tspan class="w-acc">- </tspan>a good book</text>
+    <rect class="w-caret" x="190" y="224" width="2" height="16"/>
+  </g>
+  <rect class="w-h" x="338" y="62" width="150" height="16" rx="4"/>
+  <rect class="w-line" x="338" y="94" width="230" height="7" rx="3.5"/>
+  <rect class="w-line" x="338" y="110" width="190" height="7" rx="3.5"/>
+  <rect class="w-h" x="338" y="148" width="96" height="12" rx="4" opacity=".85"/>
+  <circle class="w-acc" cx="344" cy="182" r="3.5"/><rect class="w-line" x="356" y="178" width="80" height="7" rx="3.5"/>
+  <circle class="w-acc" cx="344" cy="204" r="3.5"/><rect class="w-line" x="356" y="200" width="70" height="7" rx="3.5"/>
+  <circle class="w-acc" cx="344" cy="226" r="3.5"/><rect class="w-line" x="356" y="222" width="96" height="7" rx="3.5"/>
+  <rect class="w-code" x="338" y="256" width="230" height="52" rx="8"/>
+  <rect class="w-acc" x="352" y="270" width="60" height="6" rx="3" opacity=".8"/>
+  <rect class="w-mut" x="352" y="286" width="110" height="6" rx="3" opacity=".5"/>
+  <rect class="w-line" x="338" y="326" width="170" height="7" rx="3.5"/>
+</svg>
+</div>
+
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <h2>Everything it does, in one list</h2>
+    <p class="section-intro">TinyEditor does a few things and does them without ceremony.</p>
+    <ul class="features">
+      <li><h3>Split view</h3><p>Editor on the left, live Markdown preview on the right. Hide the preview when you only want to write.</p></li>
+      <li><h3>Outline</h3><p>Click a heading in the preview to fold its section. A table of contents slides in from the side and jumps to any heading.</p></li>
+      <li><h3>Tabs</h3><p>Open several files at once. The open tabs and the active one come back on the next launch.</p></li>
+      <li><h3>Tab groups</h3><p>Drag tabs into the order you like, or collect them into named, coloured groups that collapse and expand. Groups are restored too.</p></li>
+      <li><h3>File list</h3><p>A tree rooted at a home folder you choose, with collapsible folders and a filter box. Markdown and text files by default, every file if you ask.</p></li>
+      <li><h3>Your fonts</h3><p>Pick any installed system font and size, separately for the editor and the preview.</p></li>
+      <li><h3>Light and dark</h3><p>Follows the system appearance by default. Settings and the View menu can pin it to light or dark.</p></li>
+      <li><h3>Find</h3><p>Cmd+F searches the document, highlights every match and steps through them with Enter, Cmd+G and Cmd+Shift+G.</p></li>
+      <li><h3>Real menu bar</h3><p>File, Edit, View and Window in the macOS menu bar, with a keyboard shortcut on every item.</p></li>
+      <li><h3>Copy on select</h3><p>Selecting text in the editor copies it. On by default, one switch in Settings turns it off.</p></li>
+      <li><h3>Honest with UTF-8</h3><p>Files are read and written as UTF-8. A byte-order mark and Windows line endings are kept on save. Other encodings are not opened.</p></li>
+      <li><h3>Never loses a change</h3><p>Asks before closing a modified tab or quitting. Files edited elsewhere show up within seconds, and saving never silently overwrites a newer version.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="section band" id="keys">
+  <div class="wrap">
+    <h2>Keyboard first</h2>
+    <p class="section-intro">The shortcuts you already know, plus a few for the things TinyEditor adds.</p>
+    <div class="keys">
+      <div><span>New tab</span><kbd>Cmd+N</kbd></div>
+      <div><span>Open files</span><kbd>Cmd+O</kbd></div>
+      <div><span>Save</span><kbd>Cmd+S</kbd></div>
+      <div><span>Find in document</span><kbd>Cmd+F</kbd></div>
+      <div><span>Toggle file list</span><kbd>Cmd+B</kbd></div>
+      <div><span>Toggle preview</span><kbd>Cmd+P</kbd></div>
+      <div><span>Table of contents</span><kbd>Cmd+T</kbd></div>
+      <div><span>Next tab</span><kbd>Ctrl+Tab</kbd></div>
+      <div><span>Bigger editor text</span><kbd>Ctrl+Shift+Up</kbd></div>
+      <div><span>Settings</span><kbd>Cmd+,</kbd></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="open">
+  <div class="wrap cols">
+    <div>
+      <h2>Source on GitHub</h2>
+      <p>The whole editor is a single Rust program built with <a href="https://github.com/emilk/egui">egui</a>. Read it, build it, or send a fix.</p>
+      <p><a class="btn ghost" href="https://github.com/krisztianlukacs/TinyEditor">TinyEditor on GitHub</a></p>
+    </div>
+    <div>
+      <h2>Private by construction</h2>
+      <p>The app sends nothing anywhere. This site sets no cookies and runs no analytics. See the <a href="/privacy/">privacy notice</a> and what changed in the <a href="/changelog/">changelog</a>.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+<footer class="site-footer">
+  <div class="wrap foot">
+    <div class="foot-id">TinyEditor 0.1.1</div>
+    <nav aria-label="Footer">
+      <a href="https://github.com/krisztianlukacs/TinyEditor">Source on GitHub</a>
+      <a href="/changelog/">Changelog</a>
+      <a href="/privacy/">Privacy</a>
+    </nav>
+    <div class="foot-copy">&copy; 2026 Webb &amp; Flow Ltd</div>
+  </div>
+</footer>
+<script src="/assets/download.js" defer></script>
+<script src="/assets/site.js" defer></script>
+</body>
+</html>

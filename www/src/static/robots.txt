@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /download/files/
+
+Sitemap: https://editor.tinyapplication.com/sitemap.xml

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+{{robots}}<link rel="canonical" href="{{canonical}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TinyEditor">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{canonical}}">
+<link rel="icon" href="/icons/logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f5f1e8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15130f" media="(prefers-color-scheme: dark)">
+{{head_extra}}<script src="/assets/theme-init.js"></script>
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/"><img src="/icons/logo.svg" alt="" width="28" height="28"><span>TinyEditor</span></a>
+    <nav class="nav" aria-label="Main">{{nav}}</nav>
+    <div class="theme-switch" role="group" aria-label="Colour theme">
+      <button type="button" data-mode="light" aria-pressed="false">Light</button>
+      <button type="button" data-mode="dark" aria-pressed="false">Dark</button>
+      <button type="button" data-mode="auto" aria-pressed="true">Auto</button>
+    </div>
+  </div>
+</header>
+<main id="main">
+{{content}}
+</main>
+<footer class="site-footer">
+  <div class="wrap foot">
+    <div class="foot-id">TinyEditor {{version}}</div>
+    <nav aria-label="Footer">
+      <a href="https://github.com/krisztianlukacs/TinyEditor">Source on GitHub</a>
+      <a href="/changelog/">Changelog</a>
+      <a href="/privacy/">Privacy</a>
+    </nav>
+    <div class="foot-copy">&copy; {{year}} Webb &amp; Flow Ltd</div>
+  </div>
+</footer>
+{{scripts}}<script src="/assets/site.js" defer></script>
+</body>
+</html>

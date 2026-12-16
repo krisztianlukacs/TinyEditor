@@ -1,0 +1,75 @@
+title: TinyEditor, a small native Markdown editor for macOS
+description: TinyEditor is a small, fast Markdown editor for macOS, written in Rust. One binary, no web view, no account. Split view with live preview, tabs, find, light and dark.
+path: 
+nav: home
+script: download.js
+---
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">Markdown editor for macOS</p>
+      <h1>Small, native, and <em>quick</em> to open.</h1>
+      <p class="lede">TinyEditor is a Markdown editor written in Rust. One binary, no web view, no account. Type on the left, read the result on the right, and get on with your day.</p>
+      <div class="cta">
+        <a class="btn big" id="home-download" href="/download/"><span>Download for macOS</span><small data-dl-version>See the download page</small></a>
+        <a class="btn ghost" href="https://github.com/krisztianlukacs/TinyEditor">View the source</a>
+      </div>
+      <p class="cta-note">Free to download, source on GitHub. Not notarized by Apple yet: the <a href="/download/#first-open">download page</a> explains the first launch.</p>
+    </div>
+    {{> window}}
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <h2>Everything it does, in one list</h2>
+    <p class="section-intro">TinyEditor does a few things and does them without ceremony.</p>
+    <ul class="features">
+      <li><h3>Split view</h3><p>Editor on the left, live Markdown preview on the right. Hide the preview when you only want to write.</p></li>
+      <li><h3>Outline</h3><p>Click a heading in the preview to fold its section. A table of contents slides in from the side and jumps to any heading.</p></li>
+      <li><h3>Tabs</h3><p>Open several files at once. The open tabs and the active one come back on the next launch.</p></li>
+      <li><h3>Tab groups</h3><p>Drag tabs into the order you like, or collect them into named, coloured groups that collapse and expand. Groups are restored too.</p></li>
+      <li><h3>File list</h3><p>A tree rooted at a home folder you choose, with collapsible folders and a filter box. Markdown and text files by default, every file if you ask.</p></li>
+      <li><h3>Your fonts</h3><p>Pick any installed system font and size, separately for the editor and the preview.</p></li>
+      <li><h3>Light and dark</h3><p>Follows the system appearance by default. Settings and the View menu can pin it to light or dark.</p></li>
+      <li><h3>Find</h3><p>Cmd+F searches the document, highlights every match and steps through them with Enter, Cmd+G and Cmd+Shift+G.</p></li>
+      <li><h3>Real menu bar</h3><p>File, Edit, View and Window in the macOS menu bar, with a keyboard shortcut on every item.</p></li>
+      <li><h3>Copy on select</h3><p>Selecting text in the editor copies it. On by default, one switch in Settings turns it off.</p></li>
+      <li><h3>Honest with UTF-8</h3><p>Files are read and written as UTF-8. A byte-order mark and Windows line endings are kept on save. Other encodings are not opened.</p></li>
+      <li><h3>Never loses a change</h3><p>Asks before closing a modified tab or quitting. Files edited elsewhere show up within seconds, and saving never silently overwrites a newer version.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="section band" id="keys">
+  <div class="wrap">
+    <h2>Keyboard first</h2>
+    <p class="section-intro">The shortcuts you already know, plus a few for the things TinyEditor adds.</p>
+    <div class="keys">
+      <div><span>New tab</span><kbd>Cmd+N</kbd></div>
+      <div><span>Open files</span><kbd>Cmd+O</kbd></div>
+      <div><span>Save</span><kbd>Cmd+S</kbd></div>
+      <div><span>Find in document</span><kbd>Cmd+F</kbd></div>
+      <div><span>Toggle file list</span><kbd>Cmd+B</kbd></div>
+      <div><span>Toggle preview</span><kbd>Cmd+P</kbd></div>
+      <div><span>Table of contents</span><kbd>Cmd+T</kbd></div>
+      <div><span>Next tab</span><kbd>Ctrl+Tab</kbd></div>
+      <div><span>Bigger editor text</span><kbd>Ctrl+Shift+Up</kbd></div>
+      <div><span>Settings</span><kbd>Cmd+,</kbd></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="open">
+  <div class="wrap cols">
+    <div>
+      <h2>Source on GitHub</h2>
+      <p>The whole editor is a single Rust program built with <a href="https://github.com/emilk/egui">egui</a>. Read it, build it, or send a fix.</p>
+      <p><a class="btn ghost" href="https://github.com/krisztianlukacs/TinyEditor">TinyEditor on GitHub</a></p>
+    </div>
+    <div>
+      <h2>Private by construction</h2>
+      <p>The app sends nothing anywhere. This site sets no cookies and runs no analytics. See the <a href="/privacy/">privacy notice</a> and what changed in the <a href="/changelog/">changelog</a>.</p>
+    </div>
+  </div>
+</section>

@@ -53,8 +53,9 @@ cargo test                       # run the tests
 ./install.sh
 ```
 
-Builds a release binary, wraps it in `TinyEditor.app`, signs it and copies it to
-`/Applications` (or `~/Applications` if that is not writable).
+Builds a release binary, wraps it in `TinyEditor.app` (`scripts/bundle-mac.sh`, which
+writes `dist/TinyEditor.app`), signs it and copies it to `/Applications` (or
+`~/Applications` if that is not writable).
 
 The bundle is signed ad hoc by default, which is enough to run it on the machine
 that built it. To run it on other Macs it needs a Developer ID signature and
@@ -71,6 +72,14 @@ INSTALL_DIR="$HOME/Applications" ./install.sh
 After installing, select a `.md` file in Finder, press Cmd+I, pick TinyEditor
 under "Open with" and click "Change All…". Repeat with a `.txt` file. From then
 on double-clicking such a file opens it in a TinyEditor tab.
+
+## Website and releases
+
+The project site is <https://editor.tinyapplication.com/> (source in `www/`): features,
+downloads of released builds, the changelog and the privacy notice. Releases are built and
+published by hand on a Mac with `scripts/release-mac.sh`; how the site is built, tested,
+deployed and how a release is published is described in [www/README.md](www/README.md).
+The changelog is kept as one file per day in `docs/tinyeditor/changelog/`.
 
 ## Keyboard shortcuts
 

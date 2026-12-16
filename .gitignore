@@ -1,7 +1,45 @@
+# This repository is public: only files that can be published are tracked.
+# Everything below stays on the development machine.
+
 /target
+
+# Local identity / MCP configuration (secrets)
+.project-agent.json
+.mcp.json*
+.env*
+
+# Private project documentation, agent instructions and knowledge base
+docs/*
+!docs/tinyeditor/
+CLAUDE.md
+AGENTS.md
+knowledge/
+knowledgebase.yaml
+graphify-out/
+.todo/
+.tinytodo/
+
+# Local development tooling (installed per machine)
+.githooks/
+scripts/land.sh
+scripts/*.local.env
+
+# Release artefacts and website test output
+/dist/
+/www/site/download/files/
+/www/tests/screenshots/
+/www/.venv/
+__pycache__/
+*.pyc
 
 # local tool state
 /.ijfw/
 /ijfw/
-/.claude/settings.local.json
+/.claude/
 .DS_Store
+
+# kb (prokb) generated local index state, rebuilt by kb update
+knowledge/chroma_db/
+knowledge/manifest.json
+knowledge/.kb.lock
+/incoming/

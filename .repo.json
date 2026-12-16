@@ -1,0 +1,16 @@
+{
+  "type": "library",
+  "local_gate": {
+    "command": "./scripts/run-tests.sh"
+  },
+  "versioning": {
+    "components": [
+      {
+        "name": "tinyeditor",
+        "version_file": "Cargo.toml",
+        "paths": ["src/", "Cargo.toml", "Cargo.lock", "install.sh", "scripts/bundle-mac.sh"]
+      }
+    ],
+    "changelog_globs": ["docs/*/changelog/*"]
+  }
+}

@@ -1,0 +1,54 @@
+title: Download
+description: Download TinyEditor for macOS. Free, no account. The latest version, its size and SHA-256 are listed here, with first-launch instructions.
+path: download/
+nav: download
+script: download.js
+---
+<div class="wrap page-head">
+  <h1>Download TinyEditor</h1>
+  <p>Free, no account, no e-mail address. macOS only today.</p>
+</div>
+
+<div class="wrap page-body">
+  <p id="dl-status" class="dl-status" role="status">Checking for the latest release&hellip;</p>
+  <noscript><p class="dl-status">This page needs JavaScript to show the latest release. The data is also available as <a href="/download/files/latest.json">latest.json</a>, or <a href="#source">build from source</a>.</p></noscript>
+
+  <section class="dl-card" id="dl-release" hidden aria-labelledby="dl-release-h">
+    <h2 id="dl-release-h">TinyEditor <span data-field="version"></span></h2>
+    <p class="dl-ver">Released <span data-field="released"></span> &middot; <span data-field="requirements"></span></p>
+    <div data-files></div>
+  </section>
+
+  <section class="notice" id="first-open" hidden aria-labelledby="first-open-h">
+    <h3 id="first-open-h">First launch: macOS will block it once</h3>
+    <p>TinyEditor is not notarized by Apple, so macOS refuses to open it the first time. This is expected. To allow it:</p>
+    <ol>
+      <li>Open the disk image and drag TinyEditor into Applications.</li>
+      <li>Start TinyEditor. macOS shows a message that it could not be verified. Close the message.</li>
+      <li>Open <strong>System Settings &rarr; Privacy &amp; Security</strong>, scroll down to the Security section and click <strong>Open Anyway</strong> next to TinyEditor. Confirm with your password and click <strong>Open</strong>.</li>
+    </ol>
+    <p>Prefer Terminal? This removes the quarantine flag, after which it opens normally:</p>
+    <pre><code>xattr -dr com.apple.quarantine /Applications/TinyEditor.app</code></pre>
+    <p>You only do this once per downloaded version.</p>
+  </section>
+
+  <section class="prose" id="verify" hidden aria-labelledby="verify-h">
+    <h2 id="verify-h">Verify the download</h2>
+    <p>Compare the SHA-256 shown above with the one you compute yourself; they must be identical:</p>
+    <pre><code>shasum -a 256 ~/Downloads/TinyEditor-*.dmg</code></pre>
+  </section>
+
+  <section class="prose" id="previous" hidden aria-labelledby="previous-h">
+    <h2 id="previous-h">Previous releases</h2>
+    <ul class="prev-list" data-previous></ul>
+  </section>
+
+  <section class="prose" id="source" aria-labelledby="source-h">
+    <h2 id="source-h">Build from source</h2>
+    <p>You can always build TinyEditor yourself. It needs a recent stable <a href="https://rustup.rs/">Rust toolchain</a> and the Xcode command line tools. An app you build on your own Mac opens without the warning above.</p>
+    <pre><code>git clone https://github.com/krisztianlukacs/TinyEditor.git
+cd TinyEditor
+./install.sh</code></pre>
+    <p><code>install.sh</code> builds the release binary, wraps it in <code>TinyEditor.app</code>, signs it and copies it to Applications. Only macOS has been run and tested so far.</p>
+  </section>
+</div>
