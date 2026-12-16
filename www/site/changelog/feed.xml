@@ -2,16 +2,20 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>tag:editor.tinyapplication.com,2026:changelog</id>
   <title>TinyEditor changelog</title>
-  <updated>2026-12-16T12:56:00Z</updated>
+  <updated>2026-12-16T13:10:00Z</updated>
   <link rel="self" type="application/atom+xml" href="https://editor.tinyapplication.com/changelog/feed.xml"/>
   <link rel="alternate" type="text/html" href="https://editor.tinyapplication.com/changelog/"/>
   <author><name>Webb &amp; Flow Ltd</name></author>
   <entry>
     <id>tag:editor.tinyapplication.com,2026-12-16:changelog</id>
     <title>TinyEditor changelog 2026-12-16</title>
-    <updated>2026-12-16T12:56:00Z</updated>
+    <updated>2026-12-16T13:10:00Z</updated>
     <link rel="alternate" type="text/html" href="https://editor.tinyapplication.com/changelog/#2026-12-16"/>
-    <content type="html">&lt;h3&gt;Website and downloadable releases (12:56 UTC)&lt;/h3&gt;
+    <content type="html">&lt;h3&gt;Dependency security update (13:10 UTC)&lt;/h3&gt;
+&lt;p&gt;Version: 0.1.1 → 0.1.2&lt;/p&gt;
+&lt;h4&gt;Security&lt;/h4&gt;
+&lt;ul&gt;&lt;li&gt;&lt;code&gt;serde_json&lt;/code&gt; updated to 1.0.157, which fixes three published advisories (RUSTSEC-2026-0649, -0650, -0659). &lt;code&gt;serde&lt;/code&gt;, &lt;code&gt;pin-project-lite&lt;/code&gt;, &lt;code&gt;owned_ttf_parser&lt;/code&gt; and &lt;code&gt;ab_glyph&lt;/code&gt; updated away from withdrawn releases.&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;Website and downloadable releases (12:56 UTC)&lt;/h3&gt;
 &lt;p&gt;Version: 0.1.0 → 0.1.1&lt;/p&gt;
 &lt;h4&gt;Added&lt;/h4&gt;
 &lt;ul&gt;&lt;li&gt;A website at https://editor.tinyapplication.com with a download page and this changelog (also as an Atom feed).&lt;/li&gt;&lt;li&gt;Releases can be published as a disk image for Apple Silicon Macs. The download page shows the size and SHA-256 of every file and explains how to open an app that is not notarized by Apple.&lt;/li&gt;&lt;/ul&gt;
