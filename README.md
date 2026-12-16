@@ -11,6 +11,10 @@ One binary, no web view, no JavaScript.
   table of contents slides in from the side and jumps to any heading.
 - **Tabs** – open several files at once. The open tabs and the active one are
   restored on the next launch.
+- **Tab groups** – drag tabs to reorder them. Right-click a tab to put it into a
+  named, coloured group; click the group label to collapse or expand it, drag
+  the label to move the whole group, right-click it to rename, recolour, ungroup
+  or close it. Groups are restored on the next launch.
 - **File list** – a tree rooted at a configurable home folder, with collapsible
   folders and a filter box. By default it lists only Markdown and text files
   (`.md`, `.markdown`, `.txt`); a setting switches it to every file and folder.
@@ -119,6 +123,8 @@ Set `TINY_EDITOR_CONFIG` to use a different file.
   no search in the preview.
 - With copy on select enabled you cannot select text and then paste over it: the
   selection replaces what was on the clipboard. Preview text is not auto-copied.
+- "Close Group" leaves tabs with unsaved changes open instead of asking about
+  each of them.
 - Untitled tabs that were never saved are not restored after a restart, and
   neither is which preview sections were collapsed.
 - Headings in the preview are drawn as plain text: bold, code or links inside a

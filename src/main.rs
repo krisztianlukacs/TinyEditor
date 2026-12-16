@@ -88,6 +88,18 @@ struct Settings {
     /// Files open in tabs, restored on the next launch.
     open_files: Vec<PathBuf>,
     active_file: Option<PathBuf>,
+    /// Tab groups and the files in them.
+    tab_groups: Vec<SavedGroup>,
+}
+
+/// A tab group as stored between launches.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Default)]
+#[serde(default)]
+struct SavedGroup {
+    name: String,
+    color: usize,
+    collapsed: bool,
+    files: Vec<PathBuf>,
 }
 
 impl Default for Settings {
@@ -107,6 +119,7 @@ impl Default for Settings {
             collapsed_dirs: BTreeSet::new(),
             open_files: Vec::new(),
             active_file: None,
+            tab_groups: Vec::new(),
         }
     }
 }
@@ -239,6 +252,99 @@ struct Document {
     conflict: bool,
     /// Keys of the sections collapsed in the preview (see `Section::key`).
     collapsed: HashSet<String>,
+    /// Id of the tab group this tab belongs to.
+    group: Option<u64>,
+}
+
+// ----------------------------------------------------------------- tab groups
+
+/// A named, coloured run of neighbouring tabs that can be collapsed.
+struct TabGroup {
+    id: u64,
+    name: String,
+    /// Index into `GROUP_COLORS`.
+    color: usize,
+    collapsed: bool,
+}
+
+const GROUP_COLORS: [(&str, egui::Color32); 8] = [
+    ("Grey", egui::Color32::from_rgb(95, 99, 104)),
+    ("Blue", egui::Color32::from_rgb(26, 115, 232)),
+    ("Red", egui::Color32::from_rgb(217, 48, 37)),
+    ("Orange", egui::Color32::from_rgb(209, 110, 0)),
+    ("Green", egui::Color32::from_rgb(24, 128, 56)),
+    ("Pink", egui::Color32::from_rgb(208, 24, 132)),
+    ("Purple", egui::Color32::from_rgb(132, 48, 206)),
+    ("Teal", egui::Color32::from_rgb(0, 123, 131)),
+];
+
+/// What is being dragged along the tab bar.
+#[derive(Clone, Copy, PartialEq)]
+enum TabDrag {
+    Tab(u64),
+    Group(u64),
+}
+
+/// Makes the tabs of every group neighbours again: a tab that sits apart from
+/// its group moves to the end of it.
+fn regroup(docs: &mut Vec<Document>) {
+    let mut ordered: Vec<Document> = Vec::with_capacity(docs.len());
+    for doc in docs.drain(..) {
+        let last = doc
+            .group
+            .and_then(|group| ordered.iter().rposition(|d| d.group == Some(group)));
+        match last {
+            Some(last) => ordered.insert(last + 1, doc),
+            None => ordered.push(doc),
+        }
+    }
+    *docs = ordered;
+}
+
+/// Moves the tab at `from` so that it ends up in front of the tab now at `to`
+/// (`to == docs.len()` moves it to the end). Dropped between two tabs of a group it
+/// joins that group; dropped at the edge of its own group it stays in it; anywhere
+/// else it leaves its group.
+fn move_tab(docs: &mut Vec<Document>, from: usize, to: usize) {
+    let mut doc = docs.remove(from);
+    let to = if to > from { to - 1 } else { to }.min(docs.len());
+    let left = to.checked_sub(1).and_then(|i| docs[i].group);
+    let right = docs.get(to).and_then(|d| d.group);
+    doc.group = if left.is_some() && left == right {
+        left
+    } else if doc.group.is_some() && (doc.group == left || doc.group == right) {
+        doc.group
+    } else {
+        None
+    };
+    docs.insert(to, doc);
+}
+
+/// Moves all tabs of `group` in front of the tab now at `to`, never into the
+/// middle of another group.
+fn move_group(docs: &mut Vec<Document>, group: u64, to: usize) {
+    let Some(start) = docs.iter().position(|d| d.group == Some(group)) else {
+        return;
+    };
+    let len = docs[start..]
+        .iter()
+        .take_while(|d| d.group == Some(group))
+        .count();
+    let mut to = to.min(docs.len());
+    if (start..=start + len).contains(&to) {
+        return;
+    }
+    // Inside another group: go in front of that group instead.
+    while to > 0
+        && to < docs.len()
+        && docs[to].group.is_some()
+        && docs[to - 1].group == docs[to].group
+    {
+        to -= 1;
+    }
+    let moved: Vec<Document> = docs.drain(start..start + len).collect();
+    let to = if to > start { to - len } else { to };
+    docs.splice(to..to, moved);
 }
 
 impl Document {
@@ -268,6 +374,7 @@ impl Document {
             crlf,
             disk: Some(disk),
             conflict: false,
+            group: None,
             collapsed: HashSet::new(),
         })
     }
@@ -545,6 +652,67 @@ Setext
         assert_eq!(found("aa", false), ["aa"]);
         assert!(found("", false).is_empty());
         assert!(found("missing", false).is_empty());
+    }
+
+    /// Tabs as "id" or "id:group", in order.
+    fn tabs(spec: &str) -> Vec<Document> {
+        spec.split_whitespace()
+            .map(|tab| {
+                let (id, group) = tab.split_once(':').unwrap_or((tab, ""));
+                Document {
+                    id: id.parse().unwrap(),
+                    group: group.parse().ok(),
+                    ..Document::default()
+                }
+            })
+            .collect()
+    }
+
+    fn shown(docs: &[Document]) -> String {
+        let tab = |d: &Document| match d.group {
+            Some(group) => format!("{}:{group}", d.id),
+            None => d.id.to_string(),
+        };
+        docs.iter().map(tab).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn tabs_move_and_join_or_leave_groups() {
+        let moved = |spec: &str, from, to| {
+            let mut docs = tabs(spec);
+            move_tab(&mut docs, from, to);
+            shown(&docs)
+        };
+        // plain reordering, forwards, backwards and to the end
+        assert_eq!(moved("1 2 3 4", 0, 2), "2 1 3 4");
+        assert_eq!(moved("1 2 3 4", 3, 0), "4 1 2 3");
+        assert_eq!(moved("1 2 3 4", 0, 4), "2 3 4 1");
+        // dropped between two tabs of a group: joins it
+        assert_eq!(moved("1 2:7 3:7 4", 0, 2), "2:7 1:7 3:7 4");
+        // reordered inside its group, also to the group's edge: stays
+        assert_eq!(moved("1 2:7 3:7 4", 2, 1), "1 3:7 2:7 4");
+        assert_eq!(moved("1 2:7 3:7 4", 1, 3), "1 3:7 2:7 4");
+        // dropped away from its group: leaves it
+        assert_eq!(moved("1 2:7 3:7 4", 1, 0), "2 1 3:7 4");
+        assert_eq!(moved("1 2:7 3:7 4", 2, 4), "1 2:7 4 3");
+    }
+
+    #[test]
+    fn groups_move_as_a_whole_and_stay_together() {
+        let moved = |spec: &str, group, to| {
+            let mut docs = tabs(spec);
+            move_group(&mut docs, group, to);
+            shown(&docs)
+        };
+        assert_eq!(moved("1 2:7 3:7 4 5", 7, 0), "2:7 3:7 1 4 5");
+        assert_eq!(moved("1 2:7 3:7 4 5", 7, 5), "1 4 5 2:7 3:7");
+        assert_eq!(moved("1 2:7 3:7 4 5", 7, 2), "1 2:7 3:7 4 5");
+        // never into the middle of another group
+        assert_eq!(moved("1:8 2:8 3:8 4:7 5", 7, 1), "4:7 1:8 2:8 3:8 5");
+
+        let mut docs = tabs("1:7 2 3:7 4:8 5 6:8");
+        regroup(&mut docs);
+        assert_eq!(shown(&docs), "1:7 3:7 2 4:8 6:8 5");
     }
 
     #[test]
@@ -1088,6 +1256,27 @@ fn editor_layout(
     job
 }
 
+/// Where a dragged tab or group would land.
+#[derive(Clone, Copy)]
+enum DropTarget {
+    /// In front of the tab with this index; the number of tabs means the end.
+    Before(usize),
+    /// Into this group, as its last tab.
+    Join(u64),
+}
+
+/// Something chosen in the tab bar, carried out once the bar is drawn.
+enum TabOp {
+    Activate(u64),
+    Close(u64),
+    New,
+    NewGroup(u64),
+    SetGroup(u64, Option<u64>),
+    Ungroup(u64),
+    CloseGroup(u64),
+    Drop(TabDrag, DropTarget),
+}
+
 #[derive(Clone)]
 enum Action {
     CloseTab(u64),
@@ -1114,6 +1303,9 @@ struct App {
     /// Selection last copied to the clipboard, to copy each selection only once.
     copied_selection: Option<(u64, std::ops::Range<usize>)>,
     last_disk_check: Instant,
+    groups: Vec<TabGroup>,
+    next_group_id: u64,
+    tab_drag: Option<TabDrag>,
     find: Find,
     /// Widget id of the active document's text field, as of the last frame.
     editor_id: Option<egui::Id>,
@@ -1149,6 +1341,9 @@ impl App {
             title: String::new(),
             copied_selection: None,
             last_disk_check: Instant::now(),
+            groups: Vec::new(),
+            next_group_id: 1,
+            tab_drag: None,
             find: Find::default(),
             editor_id: None,
             #[cfg(target_os = "macos")]
@@ -1163,6 +1358,22 @@ impl App {
             }
         }
         app.status.clear();
+        for saved in app.settings.tab_groups.clone() {
+            let id = app.next_group_id;
+            app.next_group_id += 1;
+            for doc in &mut app.docs {
+                if doc.path.as_ref().is_some_and(|p| saved.files.contains(p)) {
+                    doc.group = Some(id);
+                }
+            }
+            app.groups.push(TabGroup {
+                id,
+                name: saved.name,
+                color: saved.color,
+                collapsed: saved.collapsed,
+            });
+        }
+        app.tidy_groups();
         if let Some(active) = app.settings.active_file.clone() {
             app.activate_path(&active);
         }
@@ -1205,6 +1416,7 @@ impl App {
         self.next_id += 1;
         let current = self.doc();
         if current.path.is_none() && !current.dirty && current.text.is_empty() {
+            doc.group = current.group;
             self.docs[self.active] = doc;
         } else {
             self.docs.push(doc);
@@ -1234,7 +1446,8 @@ impl App {
         match Document::load(&path) {
             Ok(fresh) => {
                 let id = self.docs[i].id;
-                self.docs[i] = Document { id, ..fresh };
+                let group = self.docs[i].group;
+                self.docs[i] = Document { id, group, ..fresh };
             }
             Err(e) => self.status = format!("{}: {e}", path.display()),
         }
@@ -1266,7 +1479,8 @@ impl App {
         let name = doc.name();
         if !doc.dirty || doc.text == fresh.text {
             let id = doc.id;
-            *doc = Document { id, ..fresh };
+            let group = doc.group;
+            *doc = Document { id, group, ..fresh };
             self.status = format!("Reloaded “{name}”: it changed on disk.");
         } else {
             doc.disk = Some(current);
@@ -1311,6 +1525,101 @@ impl App {
         if self.active > i || self.active >= self.docs.len() {
             self.active = self.active.saturating_sub(1);
         }
+        self.tidy_groups();
+    }
+
+    /// Restores the group invariants after tabs were moved, added or closed: the
+    /// tabs of a group are neighbours and a group without tabs does not exist.
+    fn tidy_groups(&mut self) {
+        let active = self.doc().id;
+        for doc in &mut self.docs {
+            if doc
+                .group
+                .is_some_and(|id| !self.groups.iter().any(|g| g.id == id))
+            {
+                doc.group = None;
+            }
+        }
+        regroup(&mut self.docs);
+        self.groups
+            .retain(|group| self.docs.iter().any(|d| d.group == Some(group.id)));
+        self.active = self.docs.iter().position(|d| d.id == active).unwrap_or(0);
+    }
+
+    /// Starts a group with the tab `doc_id` as its only member.
+    fn new_group(&mut self, doc_id: u64) {
+        let id = self.next_group_id;
+        self.next_group_id += 1;
+        let color = (0..GROUP_COLORS.len())
+            .find(|c| !self.groups.iter().any(|g| g.color == *c))
+            .unwrap_or(id as usize % GROUP_COLORS.len());
+        self.groups.push(TabGroup {
+            id,
+            name: format!("Group {id}"),
+            color,
+            collapsed: false,
+        });
+        self.set_group(doc_id, Some(id));
+    }
+
+    fn set_group(&mut self, doc_id: u64, group: Option<u64>) {
+        let Some(from) = self.docs.iter().position(|d| d.id == doc_id) else {
+            return;
+        };
+        if group.is_none() && self.docs[from].group.is_some() {
+            // Leaving a group: step out behind its last tab.
+            let own = self.docs[from].group;
+            let end = from
+                + self.docs[from..]
+                    .iter()
+                    .take_while(|d| d.group == own)
+                    .count();
+            let mut doc = self.docs.remove(from);
+            doc.group = None;
+            self.docs.insert(end - 1, doc);
+            self.active = self.docs.iter().position(|d| d.id == doc_id).unwrap_or(0);
+        } else {
+            self.docs[from].group = group;
+        }
+        self.tidy_groups();
+    }
+
+    /// Closes the tabs of a group, except those with unsaved changes.
+    fn close_group(&mut self, group: u64) {
+        let ids: Vec<u64> = self
+            .docs
+            .iter()
+            .filter(|d| d.group == Some(group) && !d.dirty)
+            .map(|d| d.id)
+            .collect();
+        for id in ids {
+            self.close_tab(id);
+        }
+        let kept = self.docs.iter().filter(|d| d.group == Some(group)).count();
+        if kept > 0 {
+            self.status = format!("Kept {kept} tab(s) with unsaved changes open.");
+        }
+    }
+
+    fn drop_tab_drag(&mut self, drag: TabDrag, target: DropTarget) {
+        let active = self.doc().id;
+        match (drag, target) {
+            (TabDrag::Tab(id), DropTarget::Join(group)) => {
+                self.set_group(id, Some(group));
+                return;
+            }
+            (TabDrag::Tab(id), DropTarget::Before(to)) => {
+                if let Some(from) = self.docs.iter().position(|d| d.id == id) {
+                    move_tab(&mut self.docs, from, to);
+                }
+            }
+            (TabDrag::Group(group), DropTarget::Before(to)) => {
+                move_group(&mut self.docs, group, to);
+            }
+            (TabDrag::Group(_), DropTarget::Join(_)) => {}
+        }
+        self.active = self.docs.iter().position(|d| d.id == active).unwrap_or(0);
+        self.tidy_groups();
     }
 
     fn switch_tab(&mut self, step: isize) {
@@ -1419,6 +1728,24 @@ impl App {
         }
         if self.settings.active_file != self.doc().path {
             self.settings.active_file = self.doc().path.clone();
+        }
+        let groups: Vec<SavedGroup> = self
+            .groups
+            .iter()
+            .map(|group| SavedGroup {
+                name: group.name.clone(),
+                color: group.color,
+                collapsed: group.collapsed,
+                files: self
+                    .docs
+                    .iter()
+                    .filter(|d| d.group == Some(group.id))
+                    .filter_map(|d| d.path.clone())
+                    .collect(),
+            })
+            .collect();
+        if self.settings.tab_groups != groups {
+            self.settings.tab_groups = groups;
         }
     }
 
@@ -1643,49 +1970,296 @@ impl App {
     }
 
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
+        /// A tab, or a collapsed group, as a place something can be dropped at.
+        struct Spot {
+            /// Index of its first tab.
+            start: usize,
+            rect: egui::Rect,
+            /// Where the drop marker goes when dropping in front of it.
+            left: f32,
+            /// Chip of the group this spot opens, with the group's id.
+            chip: Option<(u64, f32)>,
+        }
+
         let ctx = ui.ctx().clone();
-        let mut activate = None;
-        let mut close = None;
-        let mut new_tab = false;
+        let mut ops: Vec<TabOp> = Vec::new();
+        let mut spots: Vec<Spot> = Vec::new();
+        let mut chips: Vec<(u64, egui::Rect)> = Vec::new();
+        let names: Vec<(u64, String)> =
+            self.groups.iter().map(|g| (g.id, g.name.clone())).collect();
+        let drag = self.tab_drag;
+        if drag.is_some() && !ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+            self.tab_drag = None; // the drag ended somewhere we did not see
+        }
+        let docs = &self.docs;
+        let groups = &mut self.groups;
+        let active = self.active;
+        let mut started = None;
+
         egui::ScrollArea::horizontal()
             .id_salt("tabs")
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    for (i, doc) in self.docs.iter().enumerate() {
-                        ui.push_id(doc.id, |ui| {
-                            let mark = if doc.dirty { " •" } else { "" };
-                            let mut tab = ui.selectable_label(
-                                i == self.active,
-                                format!("{}{mark}", doc.name()),
-                            );
-                            if let Some(path) = &doc.path {
-                                tab = tab.on_hover_text(path.display().to_string());
+                    let mut i = 0;
+                    while i < docs.len() {
+                        let group_id = docs[i].group;
+                        let end = match group_id {
+                            Some(_) => {
+                                i + docs[i..].iter().take_while(|d| d.group == group_id).count()
                             }
-                            if tab.clicked() {
-                                activate = Some(i);
+                            None => i + 1,
+                        };
+                        let mut color = None;
+                        let mut collapsed = false;
+                        let mut chip_rect = None;
+                        if let Some(group) = groups.iter_mut().find(|g| Some(g.id) == group_id) {
+                            let fill = GROUP_COLORS[group.color % GROUP_COLORS.len()].1;
+                            color = Some(fill);
+                            collapsed = group.collapsed;
+                            let label = match (group.name.trim(), collapsed) {
+                                ("", false) => "  ".to_owned(),
+                                ("", true) => format!("{}", end - i),
+                                (name, false) => name.to_owned(),
+                                (name, true) => format!("{name}  {}", end - i),
+                            };
+                            let text = egui::RichText::new(label)
+                                .color(egui::Color32::WHITE)
+                                .strong();
+                            let chip = ui
+                                .push_id(("group", group.id), |ui| {
+                                    ui.add(
+                                        egui::Button::new(text)
+                                            .fill(fill)
+                                            .corner_radius(8)
+                                            .sense(egui::Sense::click_and_drag()),
+                                    )
+                                })
+                                .inner;
+                            if chip.clicked() {
+                                group.collapsed = !group.collapsed;
                             }
-                            let close_button =
-                                ui.small_button("×").on_hover_text("Close tab (Cmd+W)");
-                            if close_button.clicked() || tab.middle_clicked() {
-                                close = Some(doc.id);
+                            if chip.drag_started() {
+                                started = Some(TabDrag::Group(group.id));
                             }
-                        });
-                        ui.separator();
+                            chip.context_menu(|ui| {
+                                ui.label("Group name");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut group.name)
+                                        .desired_width(160.0),
+                                );
+                                ui.horizontal(|ui| {
+                                    for (index, (name, swatch)) in GROUP_COLORS.iter().enumerate() {
+                                        let chosen = group.color == index;
+                                        let mark = if chosen { "•" } else { " " };
+                                        let dot = egui::Button::new(
+                                            egui::RichText::new(mark).color(egui::Color32::WHITE),
+                                        )
+                                        .fill(*swatch)
+                                        .corner_radius(8)
+                                        .min_size(egui::vec2(18.0, 18.0));
+                                        if ui.add(dot).on_hover_text(*name).clicked() {
+                                            group.color = index;
+                                        }
+                                    }
+                                });
+                                ui.separator();
+                                if ui.button("Ungroup").clicked() {
+                                    ops.push(TabOp::Ungroup(group.id));
+                                }
+                                if ui.button("Close Group").clicked() {
+                                    ops.push(TabOp::CloseGroup(group.id));
+                                }
+                            });
+                            let hint = if collapsed {
+                                "Click to expand. Right-click to rename, recolour or ungroup."
+                            } else {
+                                "Click to collapse. Right-click to rename, recolour or ungroup."
+                            };
+                            let chip = chip.on_hover_text(hint);
+                            chips.push((group.id, chip.rect));
+                            chip_rect = Some(chip.rect);
+                        }
+
+                        let mut collapsed_rect = chip_rect.filter(|_| collapsed);
+                        for (j, doc) in docs.iter().enumerate().take(end).skip(i) {
+                            // A collapsed group still shows the tab being edited.
+                            if collapsed && j != active {
+                                continue;
+                            }
+                            let rect = ui
+                                .push_id(doc.id, |ui| {
+                                    let mark = if doc.dirty { " •" } else { "" };
+                                    let label = format!("{}{mark}", doc.name());
+                                    let mut tab = ui.add(
+                                        egui::Button::selectable(j == active, label)
+                                            .sense(egui::Sense::click_and_drag()),
+                                    );
+                                    if let Some(path) = &doc.path {
+                                        tab = tab.on_hover_text(path.display().to_string());
+                                    }
+                                    if tab.clicked() {
+                                        ops.push(TabOp::Activate(doc.id));
+                                    }
+                                    if tab.drag_started() {
+                                        started = Some(TabDrag::Tab(doc.id));
+                                    }
+                                    tab.context_menu(|ui| {
+                                        if ui.button("Add to New Group").clicked() {
+                                            ops.push(TabOp::NewGroup(doc.id));
+                                        }
+                                        for (id, name) in &names {
+                                            if doc.group == Some(*id) {
+                                                continue;
+                                            }
+                                            let name = if name.trim().is_empty() {
+                                                "unnamed group"
+                                            } else {
+                                                name.as_str()
+                                            };
+                                            if ui.button(format!("Move to “{name}”")).clicked()
+                                            {
+                                                ops.push(TabOp::SetGroup(doc.id, Some(*id)));
+                                            }
+                                        }
+                                        if doc.group.is_some()
+                                            && ui.button("Remove from Group").clicked()
+                                        {
+                                            ops.push(TabOp::SetGroup(doc.id, None));
+                                        }
+                                        ui.separator();
+                                        if ui.button("Close Tab").clicked() {
+                                            ops.push(TabOp::Close(doc.id));
+                                        }
+                                    });
+                                    let close_button =
+                                        ui.small_button("×").on_hover_text("Close tab (Cmd+W)");
+                                    if close_button.clicked() || tab.middle_clicked() {
+                                        ops.push(TabOp::Close(doc.id));
+                                    }
+                                    tab.rect.union(close_button.rect)
+                                })
+                                .inner;
+                            if let Some(color) = color {
+                                let y = rect.bottom() + 2.0;
+                                ui.painter().hline(
+                                    rect.x_range(),
+                                    y,
+                                    egui::Stroke::new(2.0, color),
+                                );
+                            }
+                            match &mut collapsed_rect {
+                                Some(whole) => *whole = whole.union(rect),
+                                None => {
+                                    let first = j == i;
+                                    spots.push(Spot {
+                                        start: j,
+                                        rect,
+                                        left: rect.left(),
+                                        chip: group_id
+                                            .zip(chip_rect)
+                                            .filter(|_| first)
+                                            .map(|(id, chip)| (id, chip.left())),
+                                    });
+                                    ui.separator();
+                                }
+                            }
+                        }
+                        if let Some(rect) = collapsed_rect {
+                            spots.push(Spot {
+                                start: i,
+                                rect,
+                                left: rect.left(),
+                                chip: None,
+                            });
+                            ui.separator();
+                        }
+                        i = end;
                     }
-                    new_tab = ui
+                    if ui
                         .small_button("+")
                         .on_hover_text("New tab (Cmd+N)")
-                        .clicked();
+                        .clicked()
+                    {
+                        ops.push(TabOp::New);
+                    }
+
+                    // Where the thing being dragged would land, and the drop itself.
+                    let pointer = ui.input(|i| i.pointer.interact_pos());
+                    if let (Some(drag), Some(pointer)) = (drag, pointer) {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        let own_group = match drag {
+                            TabDrag::Tab(id) => {
+                                docs.iter().find(|d| d.id == id).and_then(|d| d.group)
+                            }
+                            TabDrag::Group(id) => Some(id),
+                        };
+                        let stroke = egui::Stroke::new(2.0, ui.visuals().selection.bg_fill);
+                        let over_chip = chips
+                            .iter()
+                            .find(|(id, rect)| {
+                                matches!(drag, TabDrag::Tab(_))
+                                    && Some(*id) != own_group
+                                    && rect.contains(pointer)
+                            })
+                            .copied();
+                        let target = if let Some((id, rect)) = over_chip {
+                            ui.painter().rect_stroke(
+                                rect.expand(2.0),
+                                8,
+                                stroke,
+                                egui::StrokeKind::Outside,
+                            );
+                            DropTarget::Join(id)
+                        } else {
+                            let spot = spots.iter().find(|s| pointer.x < s.rect.center().x);
+                            let x = match spot {
+                                // In front of a group the marker goes before its
+                                // chip, unless the drop stays inside that group.
+                                Some(spot) => match spot.chip {
+                                    Some((id, chip_left))
+                                        if Some(id) != own_group
+                                            || matches!(drag, TabDrag::Group(_)) =>
+                                    {
+                                        chip_left
+                                    }
+                                    _ => spot.left,
+                                },
+                                None => spots.last().map_or(0.0, |s| s.rect.right() + 6.0),
+                            } - 3.0;
+                            ui.painter().vline(x, ui.max_rect().y_range(), stroke);
+                            DropTarget::Before(spot.map_or(docs.len(), |s| s.start))
+                        };
+                        if ui.input(|i| i.pointer.any_released()) {
+                            ops.push(TabOp::Drop(drag, target));
+                        }
+                    }
                 });
             });
-        if let Some(i) = activate {
-            self.active = i;
+
+        if started.is_some() {
+            self.tab_drag = started;
         }
-        if let Some(id) = close {
-            self.request(&ctx, Action::CloseTab(id));
-        }
-        if new_tab {
-            self.add_doc(Document::default());
+        for op in ops {
+            match op {
+                TabOp::Activate(id) => {
+                    if let Some(i) = self.docs.iter().position(|d| d.id == id) {
+                        self.active = i;
+                    }
+                }
+                TabOp::Close(id) => self.request(&ctx, Action::CloseTab(id)),
+                TabOp::New => self.add_doc(Document::default()),
+                TabOp::NewGroup(id) => self.new_group(id),
+                TabOp::SetGroup(id, group) => self.set_group(id, group),
+                TabOp::Ungroup(group) => {
+                    self.groups.retain(|g| g.id != group);
+                    self.tidy_groups();
+                }
+                TabOp::CloseGroup(group) => self.close_group(group),
+                TabOp::Drop(drag, target) => {
+                    self.tab_drag = None;
+                    self.drop_tab_drag(drag, target);
+                }
+            }
         }
     }
 

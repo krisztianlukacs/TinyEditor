@@ -13,6 +13,14 @@ entries are grouped by the day they landed.
   Cmd+Shift+G to the previous one, Esc closes the bar and leaves the match
   selected. Case is ignored unless "Aa" is switched on.
 - An Edit menu in the menu bar with Find…, Find Next and Find Previous.
+- Tab groups: right-click a tab and choose "Add to New Group" or "Move to …" to
+  put tabs into a named, coloured group. Clicking the group label collapses or
+  expands the group; a collapsed group still shows the tab being edited.
+  Right-click the label to rename or recolour the group, ungroup it or close its
+  tabs. Groups are restored on the next launch.
+- Tabs can be reordered by dragging. Dropping a tab between the tabs of a group
+  or onto a group label adds it to that group; dragging a group label moves the
+  whole group.
 
 ## 2026-12-14
 
