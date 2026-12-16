@@ -34,8 +34,10 @@ NAV = [
 DEFAULT_CONFIG = SRC / "site.json"
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 SUPPORT_KEYS = {"form_id", "iframe_id", "privacy_url"}
-NEWSLETTER_KEYS = {"action", "project", "list", "ping_src", "privacy_url", "redirect"}
-NEWSLETTER_URLS = ("action", "ping_src", "privacy_url", "redirect")
+NEWSLETTER_KEYS = {"action", "project", "list", "ping_src"}
+NEWSLETTER_URLS = ("action", "ping_src")
+HOSTNAME = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$")
+DIGITS = re.compile(r"^[0-9]+$")
 
 
 def die(msg: str) -> "NoReturn":  # noqa: F821
@@ -273,9 +275,10 @@ def load_config(path: Path) -> dict:
     if nl is not None:
         if not isinstance(nl, dict) or set(nl) != NEWSLETTER_KEYS:
             die(f"{path}: newsletter must be null or have exactly the keys {sorted(NEWSLETTER_KEYS)}")
-        for k in ("project", "list"):
-            if not isinstance(nl[k], str) or not SAFE_ID.match(nl[k]):
-                die(f"newsletter.{k} must match {SAFE_ID.pattern}, got {nl[k]!r}")
+        if not isinstance(nl["project"], str) or not HOSTNAME.match(nl["project"]):
+            die(f"newsletter.project must be a hostname, got {nl['project']!r}")
+        if not isinstance(nl["list"], str) or not DIGITS.match(nl["list"]):
+            die(f"newsletter.list must be a numeric id (digits only) as a string, got {nl['list']!r}")
         for k in NEWSLETTER_URLS:
             check_https("newsletter", k, nl[k])
     return cfg

@@ -29,7 +29,7 @@ import devserver  # noqa: E402
 SHOTS = WWW / "tests" / "screenshots"
 PAGES = ["/", "/download/", "/changelog/", "/support/", "/privacy/"]
 ON_CONFIG = WWW / "tests" / "switches-on.json"
-EXTERNAL_HOSTS = ("form.bestofusers.com", "news.example.com")
+EXTERNAL_HOSTS = ("form.bestofusers.com", "app.forwardhub.com")
 MANIFEST_GLOB = "**/download/files/latest.json"
 SHA_A = "a" * 63 + "1"
 SHA_B = "b" * 63 + "2"
@@ -403,14 +403,15 @@ def switches(browser, base_off, base_on, version):
         if on:
             page.goto(base + "/", wait_until="networkidle")
             f = page.locator("form.nl-form")
-            check(f.get_attribute("method") == "post" and f.get_attribute("action") == nl["action"], "newsletter form method/action")
-            hidden = {e.get_attribute("name"): e.get_attribute("value") for e in f.locator("input[type=hidden]").all()}
-            check(hidden == {"project": nl["project"], "list": nl["list"], "redirect": nl["redirect"]}, f"hidden fields {hidden}")
-            check(f.locator("input[type=email][name=email][required]").count() == 1, "email field")
+            want_action = f"{nl['action']}?project={nl['project']}&list={nl['list']}&language=en"
+            check(f.get_attribute("method") == "post" and f.get_attribute("action") == want_action, f"newsletter form method/action {f.get_attribute('action')}")
+            check(f.locator("input").count() == 1 and f.locator("input[type=email][name=email][required]").count() == 1, "only the email input in the form")
+            check(f.locator("input[type=hidden]").count() == 0, "no hidden inputs")
             check(f.locator("button[type=submit]").inner_text() == "Subscribe", "subscribe button")
             ping = page.locator(f"img[src='{nl['ping_src']}']")
-            check(ping.count() == 1 and ping.get_attribute("width") == "1" and ping.get_attribute("hidden") is not None, "ping image")
-            check(page.locator(f"section.newsletter-sec a[href='{nl['privacy_url']}']").count() == 1, "newsletter privacy link")
+            check(ping.count() == 1 and ping.get_attribute("width") == "1" and ping.get_attribute("alt") == "", "ping image")
+            check(page.locator("section.newsletter-sec a").evaluate_all("l => l.map(a => a.getAttribute('href'))") == ["/privacy/#newsletter"], "note links only to our privacy section")
+            check(page.locator("meta[name=referrer]").count() == 0, "no referrer meta")
             check(any(u == nl["ping_src"] for u in seen), "ping image was requested")
         else:
             check(not seen, f"[off] no request to third-party hosts: {seen}")
@@ -421,8 +422,11 @@ def switches(browser, base_off, base_on, version):
         check((page.locator("h2#support-form").count() == 1) == on and ("Support form" in ptxt) == on, f"[{state}] privacy support-form section")
         check((page.locator("h2#newsletter").count() == 1) == on and ("forwardhub.com" in ptxt) == on, f"[{state}] privacy newsletter section")
         if on:
-            check("Webb & Flow Ltd" in ptxt and "unsubscribe" in ptxt.lower() and "cookie" in ptxt.lower(), "privacy newsletter wording")
-            check(page.locator(f"main a[href='{sf['privacy_url']}']").count() == 1 and page.locator(f"main a[href='{nl['privacy_url']}']").count() == 1, "privacy provider links")
+            nt = " ".join(page.locator("h2#newsletter ~ p").first.locator("xpath=..").inner_text().split())
+            nt = nt[nt.index("Newsletter"):nt.index("Where the data is processed")]
+            for fact in ("Webb & Flow Ltd", "forwardhub.com", "Mailchimp Transactional (Mandrill)", "IP address", "user agent", "12 months", "5 years", "without a deadline", "pseudonymised", "hashed suppression marker", "fwh_ping", "24 hours", "no personal data", "bot protection", "Art. 6(1)(a)", "unsubscribing"):
+                check(fact in nt, f"privacy newsletter fact {fact!r}")
+            check(page.locator(f"main a[href='{sf['privacy_url']}']").count() == 1, "privacy support provider link")
         else:
             check("There are no accounts or comments. There are no forms." in " ".join(ptxt.split()), "off: original privacy statements kept")
         check(not errors, f"[{state}] switch errors: {errors}")

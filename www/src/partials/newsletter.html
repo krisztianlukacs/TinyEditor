@@ -1,16 +1,13 @@
 {{#if newsletter}}<section class="newsletter-sec" aria-labelledby="nl-h"><div class="narrow newsletter">
   <h2 id="nl-h">Release news by e-mail</h2>
-  <p>Only bigger releases, a few mails a year. You confirm your address by e-mail first, and every mail has a one-click unsubscribe link.</p>
-  <form class="nl-form" method="post" action="{{newsletter.action}}">
-    <input type="hidden" name="project" value="{{newsletter.project}}">
-    <input type="hidden" name="list" value="{{newsletter.list}}">
-    <input type="hidden" name="redirect" value="{{newsletter.redirect}}">
+  <p>Only bigger releases, a few mails a year, sent as "TinyEditor" from tinyeditor@forwardhub.com. After you submit, a page asks you to check your inbox; confirm with the button in the mail. Every release mail has an unsubscribe link, and your mail app can unsubscribe in one click.</p>
+  <img src="{{newsletter.ping_src}}" width="1" height="1" alt="" style="position:absolute;left:-9999px">
+  <form class="nl-form" method="post" action="{{newsletter.action}}?project={{newsletter.project}}&amp;list={{newsletter.list}}&amp;language=en">
     <label for="nl-email">E-mail address</label>
     <div class="nl-row">
       <input id="nl-email" type="email" name="email" required autocomplete="email" placeholder="you@example.com">
       <button class="btn" type="submit">Subscribe</button>
     </div>
   </form>
-  <img src="{{newsletter.ping_src}}" alt="" width="1" height="1" hidden>
-  <p class="nl-note">See the <a href="{{newsletter.privacy_url}}">privacy notice of the mail service</a> and ours under <a href="/privacy/#newsletter">Privacy</a>.</p>
+  <p class="nl-note">What we store and why: <a href="/privacy/#newsletter">Privacy</a>.</p>
 </div></section>{{/if}}
