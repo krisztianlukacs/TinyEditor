@@ -2,16 +2,19 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>tag:editor.tinyapplication.com,2026:changelog</id>
   <title>TinyEditor changelog</title>
-  <updated>2026-12-16T16:01:00Z</updated>
+  <updated>2026-12-16T17:18:00Z</updated>
   <link rel="self" type="application/atom+xml" href="https://editor.tinyapplication.com/changelog/feed.xml"/>
   <link rel="alternate" type="text/html" href="https://editor.tinyapplication.com/changelog/"/>
   <author><name>Webb &amp; Flow Ltd</name></author>
   <entry>
     <id>tag:editor.tinyapplication.com,2026-12-16:changelog</id>
     <title>TinyEditor changelog 2026-12-16</title>
-    <updated>2026-12-16T16:01:00Z</updated>
+    <updated>2026-12-16T17:18:00Z</updated>
     <link rel="alternate" type="text/html" href="https://editor.tinyapplication.com/changelog/#2026-12-16"/>
-    <content type="html">&lt;h3&gt;Release news by e-mail (16:01 UTC)&lt;/h3&gt;
+    <content type="html">&lt;h3&gt;Contact form on the support page (17:18 UTC)&lt;/h3&gt;
+&lt;h4&gt;Added&lt;/h4&gt;
+&lt;ul&gt;&lt;li&gt;The support page has a contact form: report a bug, suggest an idea or ask a question, and every message reaches the developer by e-mail. GitHub issues stay available as an alternative.&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;Release news by e-mail (16:01 UTC)&lt;/h3&gt;
 &lt;h4&gt;Added&lt;/h4&gt;
 &lt;ul&gt;&lt;li&gt;An optional e-mail sign-up for release news on the home, download and support pages. Only bigger releases, a few mails a year; you confirm your address by e-mail first and can unsubscribe with one click. The privacy notice describes what the mail service stores.&lt;/li&gt;&lt;/ul&gt;
 &lt;h3&gt;Support page (13:45 UTC)&lt;/h3&gt;
