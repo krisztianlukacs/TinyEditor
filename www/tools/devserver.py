@@ -12,8 +12,10 @@ SITE = Path(__file__).resolve().parent.parent / "site"
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".webmanifest": "application/manifest+json"}
 
+    site = SITE
+
     def send_error(self, code, message=None, explain=None):
-        page = SITE / "404.html"
+        page = self.site / "404.html"
         if code == 404 and page.exists():
             body = page.read_bytes()
             self.send_response(404)
@@ -30,8 +32,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             super().log_message(*args)
 
 
-def make_server(port: int) -> http.server.ThreadingHTTPServer:
-    handler = functools.partial(Handler, directory=str(SITE))
+def make_server(port: int, site: Path = SITE) -> http.server.ThreadingHTTPServer:
+    handler_cls = type("SiteHandler", (Handler,), {"site": Path(site)})
+    handler = functools.partial(handler_cls, directory=str(site))
     return http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 

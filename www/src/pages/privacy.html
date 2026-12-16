@@ -1,11 +1,11 @@
 title: Privacy notice
-description: What data the TinyEditor website and app handle. No cookies, no analytics, no accounts; the app sends nothing anywhere.
+description: What data the TinyEditor website and app handle. No analytics, no accounts; the app sends nothing anywhere.
 path: privacy/
 nav: privacy
 ---
 <div class="narrow page-head">
   <h1>Privacy notice</h1>
-  <p>Short version: no cookies, no analytics, no accounts. The app sends nothing anywhere.</p>
+  <p>Short version: {{#if newsletter}}no cookies of our own{{/if}}{{#unless newsletter}}no cookies{{/unless}}, no analytics, no accounts. The app sends nothing anywhere.</p>
 </div>
 
 <div class="narrow page-body prose">
@@ -17,16 +17,23 @@ nav: privacy
 
   <h2>This website</h2>
   <ul>
-    <li>No cookies are set and nothing is stored on your device except one optional entry in your browser's local storage that remembers your Light, Dark or Auto colour choice. It never leaves your browser.</li>
-    <li>There is no analytics, advertising, tracking pixel, web font or third-party script. Every file is served from this site.</li>
-    <li>There are no accounts, forms or comments.</li>
+    <li>{{#unless newsletter}}No cookies are set and nothing is stored{{/unless}}{{#if newsletter}}This site sets no cookies itself (the optional newsletter sign-up is the one exception, see below) and nothing is stored{{/if}} on your device except one optional entry in your browser's local storage that remembers your Light, Dark or Auto colour choice. It never leaves your browser.</li>
+    <li>There is no analytics, advertising, web font or tracking script.{{#unless forms}} Every file is served from this site.{{/unless}}{{#if forms}} Every file is served from this site; the only third-party content is what the optional forms described below load.{{/if}}</li>
+    <li>There are no accounts or comments.{{#unless forms}} There are no forms.{{/unless}}</li>
   </ul>
 
   <h2>Server logs</h2>
   <p>Like any web server, ours writes standard access logs: your IP address, the time of the request, the address requested, the response status and your browser's user agent. We keep them for a limited time, no longer than needed to keep the site secure and running (for example to spot abuse and fix errors), and then they are deleted. We do not use them to identify visitors or to build profiles, and we do not share them, except where the law requires it.</p>
   <p>The legal basis is our legitimate interest in operating and securing the website (UK GDPR Art. 6(1)(f)).</p>
 
-  <h2>Where the data is processed</h2>
+{{#if support_form}}  <h2 id="support-form">Support form</h2>
+  <p>The contact form on the <a href="/support/">support page</a> is provided by form.bestofusers.com, which processes what you submit on behalf of Webb &amp; Flow Ltd. That is the text you type and the e-mail address you give so that we can reply. We use it only to answer you and to fix the problem you report. Its own privacy notice is at <a href="{{support_form.privacy_url}}">{{support_form.privacy_url}}</a>. The form is optional: you can report problems on GitHub instead. The legal basis is our legitimate interest in answering your message and improving TinyEditor (UK GDPR Art. 6(1)(f)); we keep a message only as long as it is needed for that.</p>
+
+{{/if}}{{#if newsletter}}  <h2 id="newsletter">Newsletter</h2>
+  <p>If you sign up for release news, your e-mail address is stored by the forwardhub.com mail service on behalf of Webb &amp; Flow Ltd, but only after you confirm it by clicking the link in the confirmation mail. We use it only to send release news, a few mails a year. Every mail has an unsubscribe link that works with one click.</p>
+  <p>When the sign-up form loads, the mail service sets a cookie in your browser; the sign-up needs it to work. Its own privacy notice is at <a href="{{newsletter.privacy_url}}">{{newsletter.privacy_url}}</a>. The sign-up is optional. The legal basis is your consent (UK GDPR Art. 6(1)(a)), which you can withdraw at any time with the unsubscribe link; we keep your address until you unsubscribe.</p>
+
+{{/if}}  <h2>Where the data is processed</h2>
   <p>The website is hosted by Hetzner Online GmbH on servers in Germany and Finland. Hetzner acts as our processor. Processing there is a transfer from the UK to the European Economic Area, which the UK recognises as adequate.</p>
 
   <h2>Your rights</h2>

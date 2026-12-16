@@ -11,7 +11,8 @@ stack. Vanilla JavaScript only for the Light / Dark / Auto switch and the downlo
 | `src/layout.html` | Shared head, header, footer (version from `Cargo.toml`) |
 | `src/partials/` | Snippets, included with `{{> name}}` |
 | `src/static/` | CSS, JS, icons, `robots.txt`, copied as is |
-| `tools/build.py` | Assembles `site/` (standard library only) |
+| `src/site.json` | Build-time switches for the third-party integrations (see below) |
+| `tools/build.py` | Assembles `site/` (standard library only); `--config <json> --out <dir>` for test builds |
 | `site/` | Generated output, **committed**. Never edit by hand |
 | `tools/devserver.py`, `serve.sh` | Local preview |
 | `tests/check_site.py` | Playwright end-to-end check |
@@ -29,6 +30,16 @@ After any change in `src/`, the changelog files or the version in `Cargo.toml`:
 
 then commit `src/` and `site/` together. `SOURCE_DATE_EPOCH` makes the build time reproducible.
 
+## Third-party switches (`src/site.json`)
+
+`{"support_form": null, "newsletter": null}` is the committed state: the support page says the form is coming soon, no newsletter block or thanks page exists, and the privacy page has no sections for them. Each key switches one integration on at build time; the build fails loudly on any other shape.
+
+    "support_form": {"form_id": "...", "iframe_id": "bou-support", "privacy_url": "https://..."}
+    "newsletter":   {"action": "https://...", "project": "...", "list": "...", "ping_src": "https://...",
+                     "privacy_url": "https://...", "redirect": "https://editor.tinyapplication.com/newsletter/thanks/"}
+
+Exactly these keys, URLs must be https, ids match `[A-Za-z0-9][A-Za-z0-9_.-]*`. With `support_form` set, `/support/` embeds the BestOfUsers iframe and `/privacy/` gains a "Support form" section. With `newsletter` set, the sign-up block (partial `newsletter.html`) appears on the home, download and support pages, `/newsletter/thanks/` is built, and `/privacy/` gains a "Newsletter" section. Templates use `{{#if support_form}}`, `{{#if newsletter}}`, `{{#if forms}}` (either) and `{{#unless ...}}` blocks (not nested) and `{{support_form.key}}` / `{{newsletter.key}}` values; a page header `requires: newsletter` builds the page only when that switch is on. After changing `site.json`, rebuild and commit `src/` and `site/` together.
+
 ## Preview and test
 
     ./www/serve.sh 8080              # foreground; stop with Ctrl+C
@@ -40,7 +51,7 @@ then commit `src/` and `site/` together. `SOURCE_DATE_EPOCH` makes the build tim
 The check starts its own server on a free port, tests every page in light and dark, at
 desktop and mobile width (no console errors, no horizontal overflow), the download page
 with no `latest.json`, a valid mocked one and invalid ones, the changelog and the theme
-switch, and writes screenshots to `tests/screenshots/` (gitignored). If Playwright's
+switch, and every combination of the third-party switches (the real build with both off, plus a temporary build from `tests/switches-on.json` with both on; external hosts are blocked by route interception), and writes screenshots to `tests/screenshots/` (gitignored). If Playwright's
 browser download does not match, point `TE_CHROMIUM` at an installed Chromium or
 headless-shell binary.
 

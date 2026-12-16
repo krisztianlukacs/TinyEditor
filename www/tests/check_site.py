@@ -9,8 +9,11 @@ interception). Screenshots go to www/tests/screenshots/ (gitignored)."""
 import json
 import os
 import re
+import shutil
 import socket
+import subprocess
 import sys
+import tempfile
 import threading
 import urllib.request
 from pathlib import Path
@@ -24,7 +27,9 @@ sys.path.insert(0, str(WWW / "tools"))
 import devserver  # noqa: E402
 
 SHOTS = WWW / "tests" / "screenshots"
-PAGES = ["/", "/download/", "/changelog/", "/privacy/"]
+PAGES = ["/", "/download/", "/changelog/", "/support/", "/privacy/"]
+ON_CONFIG = WWW / "tests" / "switches-on.json"
+EXTERNAL_HOSTS = ("form.bestofusers.com", "news.example.com")
 MANIFEST_GLOB = "**/download/files/latest.json"
 SHA_A = "a" * 63 + "1"
 SHA_B = "b" * 63 + "2"
@@ -118,18 +123,28 @@ def main():
     base = f"http://127.0.0.1:{port}"
     version = re.search(r'^version\s*=\s*"([^"]+)"', (REPO / "Cargo.toml").read_text(), re.M).group(1)
     days = sorted(p.stem for p in (REPO / "docs" / "tinyeditor" / "changelog").glob("2*.md"))
+    tmp = tempfile.mkdtemp(prefix="te-site-on-")
+    srv2 = None
     try:
-        run(base, version, days)
+        subprocess.run([sys.executable, str(WWW / "tools" / "build.py"), "--config", str(ON_CONFIG), "--out", tmp + "/site"], check=True, capture_output=True)
+        port2 = free_port()
+        srv2 = devserver.make_server(port2, Path(tmp) / "site")
+        threading.Thread(target=srv2.serve_forever, daemon=True).start()
+        run(base, version, days, f"http://127.0.0.1:{port2}")
     finally:
         srv.shutdown()
         srv.server_close()
+        if srv2:
+            srv2.shutdown()
+            srv2.server_close()
+        shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{passed} checks passed, {len(failures)} failed")
     for f in failures:
         print("  -", f)
     return 1 if failures else 0
 
 
-def run(base, version, days):
+def run(base, version, days, base_on):
     with sync_playwright() as pw:
         exe = os.environ.get("TE_CHROMIUM")  # optional: a Chromium that is already installed
         browser = pw.chromium.launch(executable_path=exe) if exe else pw.chromium.launch()
@@ -300,7 +315,140 @@ def run(base, version, days):
         page.reload()
         check(theme() is None, "Auto persists across reload")
         ctx.close()
+
+        # 7. third-party switches: off (the real site) and on (temporary build)
+        switches(browser, base, base_on, version)
         browser.close()
+
+
+def external_stub(ctx, seen):
+    """Block the third-party hosts: record the request, answer with something harmless."""
+    def handler(route):
+        seen.append(route.request.url)
+        if route.request.resource_type == "image":
+            route.fulfill(status=200, content_type="image/gif", body=bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b"))
+        elif route.request.resource_type == "script":
+            route.fulfill(status=200, content_type="text/javascript", body="")
+        else:
+            route.fulfill(status=200, content_type="text/html", body="<!doctype html><title>stub</title>")
+    for h in EXTERNAL_HOSTS:
+        ctx.route(f"**://{h}/**", handler)
+
+
+def switches(browser, base_off, base_on, version):
+    cfg = json.loads(ON_CONFIG.read_text())
+    sf, nl = cfg["support_form"], cfg["newsletter"]
+    withnl = ["/", "/download/", "/support/"]
+    without = ["/changelog/", "/privacy/"]
+
+    for state, base in (("off", base_off), ("on", base_on)):
+        on = state == "on"
+        # structure per page, plain desktop
+        ctx = browser.new_context(viewport={"width": 1280, "height": 860})
+        fulfil(ctx, status=404, body="x")
+        seen = []
+        external_stub(ctx, seen)
+        page = ctx.new_page()
+        errors = []
+        watch(page, errors, allow_manifest_404=True)
+        for path in PAGES:
+            page.goto(base + path, wait_until="networkidle")
+            nav = page.locator("nav.nav a").all_inner_texts()
+            check(nav == ["Download", "Changelog", "Support", "Privacy"], f"[{state}] nav order {nav}")
+            check(page.locator("nav.nav a[href='/support/']").count() == 1, f"[{state}] {path} nav has support link")
+            has_form = page.locator("form.nl-form").count()
+            want = 1 if (on and path in withnl) else 0
+            check(has_form == want, f"[{state}] {path} newsletter form count {has_form} != {want}")
+            if want:
+                check(page.locator("h2#nl-h").inner_text() == "Release news by e-mail", f"[{state}] {path} newsletter heading")
+        # sitemap and thanks page
+        st_sm = urllib.request.urlopen(base + "/sitemap.xml").read().decode()
+        check("/support/" in st_sm, f"[{state}] sitemap lists support")
+        check("/newsletter/thanks/" not in st_sm, f"[{state}] thanks page not in sitemap")
+        try:
+            code = urllib.request.urlopen(base + "/newsletter/thanks/").status
+        except urllib.error.HTTPError as e:
+            code = e.code
+        check(code == (200 if on else 404), f"[{state}] thanks page status {code}")
+        if on:
+            page.goto(base + "/newsletter/thanks/")
+            check("Check your inbox to confirm" in page.locator("h1").inner_text(), "thanks page heading")
+            check(page.locator("meta[name=robots][content=noindex]").count() == 1, "thanks page noindex")
+
+        # support page
+        page.goto(base + "/support/", wait_until="networkidle")
+        body = page.locator("main").inner_text()
+        for w in ("TinyEditor version", "macOS version", "Steps", "expected"):
+            check(w.lower() in body.lower(), f"[{state}] support mentions {w!r}")
+        gh = page.locator("main a[href='https://github.com/krisztianlukacs/TinyEditor/issues']")
+        check(gh.count() == 1 and "public" in body, f"[{state}] support: GitHub issues link and public note")
+        if on:
+            fr = page.locator("iframe")
+            check(fr.count() == 1, "support iframe present")
+            fid = fr.get_attribute("id")
+            src = fr.get_attribute("data-bou-src")
+            check(fid == sf["iframe_id"], f"iframe id {fid}")
+            check(src == f"https://form.bestofusers.com/form/{sf['form_id']}.html?lang=en&id={sf['iframe_id']}", f"iframe data-bou-src {src}")
+            check(fr.get_attribute("title") == "Contact TinyEditor support", "iframe title")
+            check(fr.get_attribute("data-bou-nodelay") is not None and fr.get_attribute("data-bou-noreferer") is not None, "iframe data attributes")
+            check(fr.get_attribute("loading") == "lazy" and "max-width:680px" in fr.get_attribute("style"), "iframe style/lazy")
+            check(page.locator("script[src='https://form.bestofusers.com/iframe.js'][async]").count() == 1, "iframe.js script")
+            check(page.locator(f"main a[href='{sf['privacy_url']}']").count() >= 1 and "form.bestofusers.com" in body, "support form provider note and privacy link")
+            check("coming soon" not in body, "no coming-soon text when on")
+        else:
+            check(page.locator("iframe").count() == 0 and page.locator("script[src*='bestofusers']").count() == 0, "no iframe/script when off")
+            check("contact form is coming soon" in body, "coming-soon sentence when off")
+
+        # newsletter form details
+        if on:
+            page.goto(base + "/", wait_until="networkidle")
+            f = page.locator("form.nl-form")
+            check(f.get_attribute("method") == "post" and f.get_attribute("action") == nl["action"], "newsletter form method/action")
+            hidden = {e.get_attribute("name"): e.get_attribute("value") for e in f.locator("input[type=hidden]").all()}
+            check(hidden == {"project": nl["project"], "list": nl["list"], "redirect": nl["redirect"]}, f"hidden fields {hidden}")
+            check(f.locator("input[type=email][name=email][required]").count() == 1, "email field")
+            check(f.locator("button[type=submit]").inner_text() == "Subscribe", "subscribe button")
+            ping = page.locator(f"img[src='{nl['ping_src']}']")
+            check(ping.count() == 1 and ping.get_attribute("width") == "1" and ping.get_attribute("hidden") is not None, "ping image")
+            check(page.locator(f"section.newsletter-sec a[href='{nl['privacy_url']}']").count() == 1, "newsletter privacy link")
+            check(any(u == nl["ping_src"] for u in seen), "ping image was requested")
+        else:
+            check(not seen, f"[off] no request to third-party hosts: {seen}")
+
+        # privacy sections
+        page.goto(base + "/privacy/")
+        ptxt = page.locator("main").inner_text()
+        check((page.locator("h2#support-form").count() == 1) == on and ("Support form" in ptxt) == on, f"[{state}] privacy support-form section")
+        check((page.locator("h2#newsletter").count() == 1) == on and ("forwardhub.com" in ptxt) == on, f"[{state}] privacy newsletter section")
+        if on:
+            check("Webb & Flow Ltd" in ptxt and "unsubscribe" in ptxt.lower() and "cookie" in ptxt.lower(), "privacy newsletter wording")
+            check(page.locator(f"main a[href='{sf['privacy_url']}']").count() == 1 and page.locator(f"main a[href='{nl['privacy_url']}']").count() == 1, "privacy provider links")
+        else:
+            check("There are no accounts or comments. There are no forms." in " ".join(ptxt.split()), "off: original privacy statements kept")
+        check(not errors, f"[{state}] switch errors: {errors}")
+        ctx.close()
+
+        # light/dark and mobile screenshots + overflow for the affected pages
+        for scheme in ("light", "dark"):
+            for sname, size in {"desktop": {"width": 1280, "height": 860}, "mobile": {"width": 390, "height": 844}}.items():
+                ctx = browser.new_context(color_scheme=scheme, viewport=size)
+                fulfil(ctx, status=404, body="x")
+                external_stub(ctx, [])
+                paths = ["/support/", "/privacy/", "/"] + (["/newsletter/thanks/"] if on else [])
+                for path in paths:
+                    page = ctx.new_page()
+                    errors = []
+                    watch(page, errors, allow_manifest_404=True)
+                    page.goto(base + path, wait_until="networkidle")
+                    over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                    check(over <= 0, f"[{state}] {path} {scheme}/{sname} overflow {over}px")
+                    bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
+                    check(bg.startswith("rgb(21,") == (scheme == "dark"), f"[{state}] {path} theme {scheme}")
+                    check(not errors, f"[{state}] {path} {scheme}/{sname} errors: {errors}")
+                    name = ("home" if path == "/" else path.strip("/").replace("/", "-")) + f"-{state}-{scheme}-{sname}"
+                    page.screenshot(path=str(SHOTS / f"switch-{name}.png"), full_page=True)
+                    page.close()
+                ctx.close()
 
 
 if __name__ == "__main__":

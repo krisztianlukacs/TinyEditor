@@ -210,3 +210,14 @@ pre code { background: none; padding: 0; overflow-wrap: normal; }
   .theme-switch { margin-left: auto; }
   .dl-file { grid-template-columns: 1fr; }
 }
+
+/* newsletter and support */
+.newsletter-sec { padding: 0 0 3.5rem; }
+.newsletter { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.4rem 1.6rem; }
+.newsletter h2 { margin-top: 0; font-size: 1.4rem; }
+.nl-form label { display: block; font-size: .85rem; color: var(--text-muted); margin-bottom: .3rem; }
+.nl-row { display: flex; flex-wrap: wrap; gap: .6rem; }
+.nl-row input { flex: 1 1 14rem; min-width: 0; font: inherit; padding: .7rem .8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.nl-row .btn { flex-direction: row; cursor: pointer; font: inherit; font-weight: 700; }
+.nl-note, .form-note { font-size: .85rem; color: var(--text-muted); }
+.prose a { overflow-wrap: anywhere; }

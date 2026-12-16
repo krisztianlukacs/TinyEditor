@@ -2,7 +2,7 @@
 """Assemble the static site: www/src (layout, pages, partials, static) plus the
 changelog in docs/tinyeditor/changelog/ -> www/site/. Standard library only.
 
-    python3 www/tools/build.py
+    python3 www/tools/build.py [--config <json>] [--out <dir>]
 
 The output in www/site/ is committed and never edited by hand. The build fails
 loudly (non-zero exit, message on stderr) if a changelog file does not have the
@@ -25,7 +25,17 @@ OUT = ROOT / "site"
 CHANGELOG_DIR = REPO / "docs" / "tinyeditor" / "changelog"
 BASE = "https://editor.tinyapplication.com"
 
-NAV = [("download", "/download/", "Download"), ("changelog", "/changelog/", "Changelog"), ("privacy", "/privacy/", "Privacy")]
+NAV = [
+    ("download", "/download/", "Download"),
+    ("changelog", "/changelog/", "Changelog"),
+    ("support", "/support/", "Support"),
+    ("privacy", "/privacy/", "Privacy"),
+]
+DEFAULT_CONFIG = SRC / "site.json"
+SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+SUPPORT_KEYS = {"form_id", "iframe_id", "privacy_url"}
+NEWSLETTER_KEYS = {"action", "project", "list", "ping_src", "privacy_url", "redirect"}
+NEWSLETTER_URLS = ("action", "ping_src", "privacy_url", "redirect")
 
 
 def die(msg: str) -> "NoReturn":  # noqa: F821
@@ -236,11 +246,71 @@ def feed_xml(days, built: dt.datetime) -> str:
     )
 
 
+# ------------------------------------------------------------------- config
+
+
+def check_https(name: str, key: str, value) -> None:
+    if not isinstance(value, str) or not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?(/[^\s\"'<>]*)?", value):
+        die(f"{name}.{key} must be an https URL without spaces or quotes, got {value!r}")
+
+
+def load_config(path: Path) -> dict:
+    """Read and strictly validate the third-party switches (see README)."""
+    try:
+        cfg = json.loads(path.read_text())
+    except (OSError, ValueError) as e:
+        die(f"{path}: cannot read config: {e}")
+    if not isinstance(cfg, dict) or set(cfg) != {"support_form", "newsletter"}:
+        die(f"{path}: must be an object with exactly the keys support_form and newsletter")
+    sf, nl = cfg["support_form"], cfg["newsletter"]
+    if sf is not None:
+        if not isinstance(sf, dict) or set(sf) != SUPPORT_KEYS:
+            die(f"{path}: support_form must be null or have exactly the keys {sorted(SUPPORT_KEYS)}")
+        for k in ("form_id", "iframe_id"):
+            if not isinstance(sf[k], str) or not SAFE_ID.match(sf[k]):
+                die(f"support_form.{k} must match {SAFE_ID.pattern}, got {sf[k]!r}")
+        check_https("support_form", "privacy_url", sf["privacy_url"])
+    if nl is not None:
+        if not isinstance(nl, dict) or set(nl) != NEWSLETTER_KEYS:
+            die(f"{path}: newsletter must be null or have exactly the keys {sorted(NEWSLETTER_KEYS)}")
+        for k in ("project", "list"):
+            if not isinstance(nl[k], str) or not SAFE_ID.match(nl[k]):
+                die(f"newsletter.{k} must match {SAFE_ID.pattern}, got {nl[k]!r}")
+        for k in NEWSLETTER_URLS:
+            check_https("newsletter", k, nl[k])
+    return cfg
+
+
 # -------------------------------------------------------------------- pages
+
+CONFIG: dict = {"support_form": None, "newsletter": None}
+
+
+def flags() -> dict:
+    sf, nl = CONFIG["support_form"], CONFIG["newsletter"]
+    return {"support_form": sf is not None, "newsletter": nl is not None, "forms": sf is not None or nl is not None}
 
 
 def render(text: str) -> str:
-    return re.sub(r"\{\{> (\w+)\}\}", lambda m: (SRC / "partials" / f"{m.group(1)}.html").read_text(), text)
+    """Partials, then {{#if flag}}..{{/if}} / {{#unless flag}}..{{/unless}}
+    (not nested), then {{support_form.key}} / {{newsletter.key}} values."""
+    text = re.sub(r"\{\{> (\w+)\}\}", lambda m: (SRC / "partials" / f"{m.group(1)}.html").read_text(), text)
+    fl = flags()
+
+    def cond(m):
+        if m.group(2) not in fl:
+            die(f"unknown flag {m.group(2)!r} in a template")
+        return m.group(3) if fl[m.group(2)] == (m.group(1) == "if") else ""
+
+    text = re.sub(r"\{\{#(if|unless) (\w+)\}\}(.*?)\{\{/\1\}\}", cond, text, flags=re.S)
+
+    def val(m):
+        block = CONFIG[m.group(1)]
+        if block is None or m.group(2) not in block:
+            die(f"{{{{{m.group(1)}.{m.group(2)}}}}} used while the switch is off or the key is unknown")
+        return html.escape(block[m.group(2)], quote=True)
+
+    return re.sub(r"\{\{(support_form|newsletter)\.(\w+)\}\}", val, text)
 
 
 def parse(path: Path):
@@ -258,6 +328,20 @@ def parse(path: Path):
 
 
 def main():
+    global CONFIG, OUT
+    args = sys.argv[1:]
+    config_path = DEFAULT_CONFIG
+    while args:
+        flag = args.pop(0)
+        if flag in ("--config", "--out") and args:
+            value = Path(args.pop(0)).resolve()
+            if flag == "--config":
+                config_path = value
+            else:
+                OUT = value
+        else:
+            die("usage: build.py [--config <json>] [--out <dir>]")
+    CONFIG = load_config(config_path)
     built = now_utc()
     version = app_version()
     days = load_changelog()
@@ -280,6 +364,8 @@ def main():
     sitemap = []
     for page in sorted((SRC / "pages").glob("*.html")):
         meta, body = parse(page)
+        if meta.get("requires") and not flags().get(meta["requires"]):
+            continue  # page exists only while its switch is on
         path = meta["path"]
         nav = "".join(
             f'<a href="{href}"' + (' aria-current="page"' if meta.get("nav") == key else "") + f">{label}</a>"
@@ -327,6 +413,7 @@ def main():
     (OUT / "health.json").write_text(
         json.dumps({"status": "ok", "version": version, "built_at": built.strftime("%Y-%m-%dT%H:%M:%SZ")}) + "\n"
     )
+    print(f"switches: support_form={'on' if CONFIG['support_form'] else 'off'}, newsletter={'on' if CONFIG['newsletter'] else 'off'}")
     print(f"built {len(sitemap)} indexed pages, {len(days)} changelog days, version {version} into {OUT}")
 
 

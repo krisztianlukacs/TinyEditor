@@ -69,7 +69,9 @@ script: download.js
     </div>
     <div>
       <h2>Private by construction</h2>
-      <p>The app sends nothing anywhere. This site sets no cookies and runs no analytics. See the <a href="/privacy/">privacy notice</a> and what changed in the <a href="/changelog/">changelog</a>.</p>
+      <p>The app sends nothing anywhere. This site sets no cookies{{#if newsletter}} of its own{{/if}} and runs no analytics. See the <a href="/privacy/">privacy notice</a> and what changed in the <a href="/changelog/">changelog</a>.</p>
     </div>
   </div>
 </section>
+
+{{> newsletter}}

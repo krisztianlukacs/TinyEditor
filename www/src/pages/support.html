@@ -1,0 +1,33 @@
+title: Support
+description: Report a bug, suggest an idea or ask a question about TinyEditor, the free Markdown editor for macOS.
+path: support/
+nav: support
+---
+<div class="narrow page-head">
+  <h1>Support</h1>
+  <p>Report a bug, suggest an idea or ask a question. Every message is read.</p>
+</div>
+
+<div class="narrow page-body prose">
+  <h2>What to include in a bug report</h2>
+  <ul>
+    <li>The TinyEditor version you are running.</li>
+    <li>Your macOS version.</li>
+    <li>The steps that lead to the problem.</li>
+    <li>What you expected to happen, and what happened instead.</li>
+  </ul>
+
+  <h2>Contact form</h2>
+{{#if support_form}}  <iframe id="{{support_form.iframe_id}}" title="Contact TinyEditor support"
+          data-bou-src="https://form.bestofusers.com/form/{{support_form.form_id}}.html?lang=en&amp;id={{support_form.iframe_id}}"
+          data-bou-nodelay data-bou-noreferer
+          style="width:100%;max-width:680px;height:780px;border:0" loading="lazy"></iframe>
+  <script src="https://form.bestofusers.com/iframe.js" async></script>
+  <p class="form-note">The form is provided by form.bestofusers.com. See its <a href="{{support_form.privacy_url}}">privacy notice</a> and ours under <a href="/privacy/#support-form">Privacy</a>.</p>
+{{/if}}{{#unless support_form}}  <p>The contact form is coming soon. Until then, please use GitHub below.</p>
+{{/unless}}
+  <h2>Prefer GitHub?</h2>
+  <p><a href="https://github.com/krisztianlukacs/TinyEditor/issues">Open an issue</a> on GitHub. The issue tracker is public, so everything you write there can be read by anyone.</p>
+</div>
+
+{{> newsletter}}
