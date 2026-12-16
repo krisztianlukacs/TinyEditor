@@ -1,1 +1,1 @@
-{"support_form": null, "newsletter": null}
+{"support_form": null, "newsletter": {"action": "https://app.forwardhub.com/subscribe", "project": "tinyapplication.com", "list": "20", "ping_src": "https://app.forwardhub.com/subscribe/ping"}}

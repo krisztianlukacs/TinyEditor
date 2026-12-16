@@ -123,20 +123,28 @@ def main():
     base = f"http://127.0.0.1:{port}"
     version = re.search(r'^version\s*=\s*"([^"]+)"', (REPO / "Cargo.toml").read_text(), re.M).group(1)
     days = sorted(p.stem for p in (REPO / "docs" / "tinyeditor" / "changelog").glob("2*.md"))
-    tmp = tempfile.mkdtemp(prefix="te-site-on-")
-    srv2 = None
+    tmp = tempfile.mkdtemp(prefix="te-site-switches-")
+    extra = []
     try:
-        subprocess.run([sys.executable, str(WWW / "tools" / "build.py"), "--config", str(ON_CONFIG), "--out", tmp + "/site"], check=True, capture_output=True)
-        port2 = free_port()
-        srv2 = devserver.make_server(port2, Path(tmp) / "site")
-        threading.Thread(target=srv2.serve_forever, daemon=True).start()
-        run(base, version, days, f"http://127.0.0.1:{port2}")
+        # Both switch states are built into temp dirs, so the test does not depend on
+        # what www/src/site.json currently enables (the committed site is tested as is).
+        off_config = Path(tmp) / "off.json"
+        off_config.write_text('{"support_form": null, "newsletter": null}\n')
+        bases = {}
+        for name, config in (("off", off_config), ("on", ON_CONFIG)):
+            subprocess.run([sys.executable, str(WWW / "tools" / "build.py"), "--config", str(config), "--out", f"{tmp}/{name}"], check=True, capture_output=True)
+            p = free_port()
+            s = devserver.make_server(p, Path(tmp) / name)
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+            extra.append(s)
+            bases[name] = f"http://127.0.0.1:{p}"
+        run(base, version, days, bases["off"], bases["on"])
     finally:
         srv.shutdown()
         srv.server_close()
-        if srv2:
-            srv2.shutdown()
-            srv2.server_close()
+        for s in extra:
+            s.shutdown()
+            s.server_close()
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{passed} checks passed, {len(failures)} failed")
     for f in failures:
@@ -144,7 +152,7 @@ def main():
     return 1 if failures else 0
 
 
-def run(base, version, days, base_on):
+def run(base, version, days, base_off, base_on):
     with sync_playwright() as pw:
         exe = os.environ.get("TE_CHROMIUM")  # optional: a Chromium that is already installed
         browser = pw.chromium.launch(executable_path=exe) if exe else pw.chromium.launch()
@@ -317,7 +325,7 @@ def run(base, version, days, base_on):
         ctx.close()
 
         # 7. third-party switches: off (the real site) and on (temporary build)
-        switches(browser, base, base_on, version)
+        switches(browser, base_off, base_on, version)
         browser.close()
 
 
