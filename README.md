@@ -142,3 +142,7 @@ Set `TINY_EDITOR_CONFIG` to use a different file.
 - Only the regular face of a chosen font is loaded, so bold and italic in the
   preview may not use true bold and italic faces.
 - Very large files (hundreds of kilobytes and up) make the editor sluggish.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Copyright (c) 2026 Webb & Flow Ltd.
