@@ -18,7 +18,9 @@ One binary, no web view, no JavaScript.
   and the preview.
 - **Light and dark** – follows the system appearance by default; Settings and the
   View menu can pin it to light or dark.
-- **Menu bar** – File, View and Window menus in the macOS system menu bar; on other
+- **Find** – Cmd+F searches the document, highlights every match and steps
+  through them with Enter, Cmd+G and Cmd+Shift+G.
+- **Menu bar** – File, Edit, View and Window menus in the macOS system menu bar; on other
   platforms File and View menus inside the window. Every item has a keyboard
   shortcut.
 - **Copy on select** – selecting text in the editor copies it to the clipboard.
@@ -78,6 +80,9 @@ on double-clicking such a file opens it in a TinyEditor tab.
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Cmd+Shift+] / Cmd+Shift+[ | Next / previous tab |
 | Ctrl+Shift+Up / Ctrl+Shift+Down | Bigger / smaller editor text |
+| Cmd+F | Find in the document |
+| Cmd+G / Cmd+Shift+G | Next / previous match (Enter in the search field also goes to the next) |
+| Esc | Close the search bar |
 | Cmd+B | Toggle file list |
 | Cmd+P | Toggle preview |
 | Cmd+T | Toggle table of contents |
@@ -107,8 +112,11 @@ Set `TINY_EDITOR_CONFIG` to use a different file.
 
 - Only macOS has been run and tested. The code has no macOS-only parts besides
   `install.sh` and the quit handling, but other platforms are untried.
-- The macOS menu bar has no Edit menu: its Cmd+C/V/X key equivalents would be
-  swallowed before reaching the editor. The shortcuts themselves work.
+- The Edit menu only has the find commands. Cut, Copy and Paste are not listed:
+  as menu items their Cmd+C/V/X key equivalents would be swallowed before
+  reaching the editor. The shortcuts themselves work.
+- Find searches the editor text of the active tab only; there is no replace and
+  no search in the preview.
 - With copy on select enabled you cannot select text and then paste over it: the
   selection replaces what was on the clipboard. Preview text is not auto-copied.
 - Untitled tabs that were never saved are not restored after a restart, and

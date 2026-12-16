@@ -3,6 +3,17 @@
 Notable changes to TinyEditor, newest first. There are no tagged releases yet;
 entries are grouped by the day they landed.
 
+## 2026-12-16
+
+### Added
+
+- Find in the document: Cmd+F opens a search bar above the editor (searching for
+  the selected text, if any). All matches are highlighted, the current one more
+  strongly, with an "n of N" counter. Enter or Cmd+G goes to the next match,
+  Cmd+Shift+G to the previous one, Esc closes the bar and leaves the match
+  selected. Case is ignored unless "Aa" is switched on.
+- An Edit menu in the menu bar with Find…, Find Next and Find Previous.
+
 ## 2026-12-14
 
 ### Added

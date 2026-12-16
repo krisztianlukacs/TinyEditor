@@ -164,10 +164,9 @@ impl SystemFonts {
             families: &[fontdb::Family::Name(family)],
             ..Default::default()
         })?;
-        self.db
-            .with_face_data(id, |bytes, index| {
-                FontData::from_blob(Arc::new(bytes.to_vec()), index)
-            })
+        self.db.with_face_data(id, |bytes, index| {
+            FontData::from_blob(Arc::new(bytes.to_vec()), index)
+        })
     }
 }
 
@@ -177,7 +176,11 @@ fn apply_fonts(ctx: &egui::Context, settings: &Settings, sys: Option<&SystemFont
     let mut defs = FontDefinitions::default();
     let slots = [
         (EDITOR_FAMILY, &settings.editor_font, FontFamily::Monospace),
-        (PREVIEW_FAMILY, &settings.preview_font, FontFamily::Proportional),
+        (
+            PREVIEW_FAMILY,
+            &settings.preview_font,
+            FontFamily::Proportional,
+        ),
     ];
     for (slot, chosen, base) in slots {
         let mut list = defs.families.get(&base).cloned().unwrap_or_default();
@@ -255,7 +258,11 @@ impl Document {
         Ok(Self {
             id: 0,
             path: Some(path.to_owned()),
-            text: if crlf { text.replace("\r\n", "\n") } else { text },
+            text: if crlf {
+                text.replace("\r\n", "\n")
+            } else {
+                text
+            },
             dirty: false,
             bom,
             crlf,
@@ -386,7 +393,10 @@ fn outline(text: &str) -> Outline {
     if let Some(last) = sections.last_mut() {
         last.body.end = text.len();
     }
-    Outline { sections, link_defs }
+    Outline {
+        sections,
+        link_defs,
+    }
 }
 
 // ------------------------------------------------------------------ file list
@@ -438,12 +448,22 @@ fn scan(dir: &Path, depth: usize, all: bool, budget: &mut usize) -> Vec<Entry> {
             let children = scan(&path, depth + 1, all, budget);
             if all || !children.is_empty() || is_empty_dir(&path) {
                 *budget = budget.saturating_sub(1);
-                out.push(Entry { path, name, depth, is_dir });
+                out.push(Entry {
+                    path,
+                    name,
+                    depth,
+                    is_dir,
+                });
                 out.extend(children);
             }
         } else {
             *budget -= 1;
-            out.push(Entry { path, name, depth, is_dir });
+            out.push(Entry {
+                path,
+                name,
+                depth,
+                is_dir,
+            });
         }
     }
     out
@@ -511,6 +531,23 @@ Setext
     }
 
     #[test]
+    fn find_matches_respects_case_and_multibyte_text() {
+        let text = "Árvíz, ÁRVÍZ and árvíz; İstanbul aaa";
+        let found = |query, case| -> Vec<&str> {
+            find_matches(text, query, case)
+                .into_iter()
+                .map(|range| &text[range])
+                .collect()
+        };
+        assert_eq!(found("árvíz", false), ["Árvíz", "ÁRVÍZ", "árvíz"]);
+        assert_eq!(found("árvíz", true), ["árvíz"]);
+        assert_eq!(found("stanbul", false), ["stanbul"]);
+        assert_eq!(found("aa", false), ["aa"]);
+        assert!(found("", false).is_empty());
+        assert!(found("missing", false).is_empty());
+    }
+
+    #[test]
     fn scan_lists_empty_folders_but_not_unrelated_ones() {
         let root = std::env::temp_dir().join(format!("tiny-editor-scan-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -529,7 +566,10 @@ Setext
         let (filtered, everything) = (names(false), names(true));
         fs::remove_dir_all(&root).unwrap();
         assert_eq!(filtered, ["new-empty", "notes", "a.md"]);
-        assert_eq!(everything, ["new-empty", "notes", "a.md", "photos", "b.png"]);
+        assert_eq!(
+            everything,
+            ["new-empty", "notes", "a.md", "photos", "b.png"]
+        );
     }
 
     #[test]
@@ -542,12 +582,18 @@ Setext
         // Same bytes rewritten (as sync services do): content hash is unchanged.
         std::thread::sleep(Duration::from_millis(20));
         fs::write(&path, "one").unwrap();
-        assert_eq!(Document::load(&path).unwrap().disk.unwrap().hash, known.hash);
+        assert_eq!(
+            Document::load(&path).unwrap().disk.unwrap().hash,
+            known.hash
+        );
 
         // A real edit from elsewhere: metadata and hash both change.
         fs::write(&path, "one two").unwrap();
         assert!(known.stale(&fs::metadata(&path).unwrap()));
-        assert_ne!(Document::load(&path).unwrap().disk.unwrap().hash, known.hash);
+        assert_ne!(
+            Document::load(&path).unwrap().disk.unwrap().hash,
+            known.hash
+        );
 
         // Our own save records what is on disk, so it is not seen as a change.
         doc.text = "mine".to_owned();
@@ -571,6 +617,9 @@ enum Command {
     CloseTab,
     NextTab,
     PrevTab,
+    Find,
+    FindNext,
+    FindPrev,
     ToggleFiles,
     TogglePreview,
     ToggleToc,
@@ -582,7 +631,7 @@ enum Command {
 
 impl Command {
     /// Checked in this order, so Shift variants come before their plain counterparts.
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 17] = [
         Self::SaveAs,
         Self::Save,
         Self::Open,
@@ -590,6 +639,9 @@ impl Command {
         Self::CloseTab,
         Self::PrevTab,
         Self::NextTab,
+        Self::Find,
+        Self::FindPrev,
+        Self::FindNext,
         Self::ToggleFiles,
         Self::TogglePreview,
         Self::ToggleToc,
@@ -609,6 +661,9 @@ impl Command {
             Self::CloseTab => "close-tab",
             Self::NextTab => "next-tab",
             Self::PrevTab => "prev-tab",
+            Self::Find => "find",
+            Self::FindNext => "find-next",
+            Self::FindPrev => "find-prev",
             Self::ToggleFiles => "toggle-files",
             Self::TogglePreview => "toggle-preview",
             Self::ToggleToc => "toggle-toc",
@@ -628,6 +683,9 @@ impl Command {
             Self::CloseTab => (Modifiers::COMMAND, Key::W),
             Self::NextTab => (Modifiers::CTRL, Key::Tab),
             Self::PrevTab => (Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
+            Self::Find => (Modifiers::COMMAND, Key::F),
+            Self::FindNext => (Modifiers::COMMAND, Key::G),
+            Self::FindPrev => (Modifiers::COMMAND | Modifiers::SHIFT, Key::G),
             Self::ToggleFiles => (Modifiers::COMMAND, Key::B),
             Self::TogglePreview => (Modifiers::COMMAND, Key::P),
             Self::ToggleToc => (Modifiers::COMMAND, Key::T),
@@ -672,6 +730,9 @@ mod native_menu {
             Command::CloseTab => (Modifiers::META, Code::KeyW),
             Command::NextTab => (Modifiers::CONTROL, Code::Tab),
             Command::PrevTab => (Modifiers::CONTROL | Modifiers::SHIFT, Code::Tab),
+            Command::Find => (Modifiers::META, Code::KeyF),
+            Command::FindNext => (Modifiers::META, Code::KeyG),
+            Command::FindPrev => (Modifiers::META | Modifiers::SHIFT, Code::KeyG),
             Command::ToggleFiles => (Modifiers::META, Code::KeyB),
             Command::TogglePreview => (Modifiers::META, Code::KeyP),
             Command::ToggleToc => (Modifiers::META, Code::KeyT),
@@ -694,8 +755,6 @@ mod native_menu {
             };
             let separator = PredefinedMenuItem::separator;
 
-            // No Edit menu on purpose: its Cmd+C/V/X key equivalents would be taken
-            // by AppKit and never reach the editor, which handles them itself.
             let app = Submenu::with_items(
                 "TinyEditor",
                 true,
@@ -724,6 +783,18 @@ mod native_menu {
                     &item("Save As…", Command::SaveAs),
                     &separator(),
                     &item("Close Tab", Command::CloseTab),
+                ],
+            )?;
+
+            // Only the find commands: Cut/Copy/Paste items would have AppKit take
+            // their Cmd+C/V/X key equivalents, which the editor handles itself.
+            let edit = Submenu::with_items(
+                "Edit",
+                true,
+                &[
+                    &item("Find…", Command::Find),
+                    &item("Find Next", Command::FindNext),
+                    &item("Find Previous", Command::FindPrev),
                 ],
             )?;
 
@@ -768,7 +839,7 @@ mod native_menu {
                 ],
             )?;
 
-            let menu = Menu::with_items(&[&app, &file, &view, &window])?;
+            let menu = Menu::with_items(&[&app, &file, &edit, &view, &window])?;
             menu.init_for_nsapp();
             window.set_as_windows_menu_for_nsapp();
 
@@ -914,6 +985,109 @@ mod finder_open {
     }
 }
 
+/// Where a search moves the selection, relative to where it is now.
+#[derive(Clone, Copy)]
+enum Jump {
+    /// To the match at or after the selection: used while the query is typed.
+    Nearest,
+    Next,
+    Prev,
+}
+
+/// Find-in-document bar of the editor.
+#[derive(Default)]
+struct Find {
+    open: bool,
+    query: String,
+    match_case: bool,
+    /// Put the keyboard focus into the search field on the next frame.
+    focus: bool,
+    jump: Option<Jump>,
+    /// Number of matches in the active document, as of the last frame.
+    count: usize,
+    /// Index and byte range of the match that is selected, if one is.
+    current: Option<(usize, std::ops::Range<usize>)>,
+}
+
+/// Byte ranges of the non-overlapping occurrences of `query` in `text`.
+fn find_matches(text: &str, query: &str, match_case: bool) -> Vec<std::ops::Range<usize>> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    if match_case {
+        return text
+            .match_indices(query)
+            .map(|(start, found)| start..start + found.len())
+            .collect();
+    }
+    // Compared one character at a time, so offsets stay those of `text` even
+    // where lowercasing changes the length in bytes.
+    let fold = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let needle: Vec<char> = query.chars().map(fold).collect();
+    let mut matches = Vec::new();
+    let mut from = 0;
+    while from < text.len() {
+        let mut chars = text[from..].char_indices();
+        let mut end = Some(from);
+        for wanted in &needle {
+            match chars.next() {
+                Some((offset, c)) if fold(c) == *wanted => {
+                    end = Some(from + offset + c.len_utf8());
+                }
+                _ => {
+                    end = None;
+                    break;
+                }
+            }
+        }
+        match end {
+            Some(end) => {
+                matches.push(from..end);
+                from = end;
+            }
+            None => from += text[from..].chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    matches
+}
+
+/// The editor text as a layout job, with search matches on a coloured background.
+fn editor_layout(
+    text: &str,
+    font: &FontId,
+    color: egui::Color32,
+    wrap_width: f32,
+    matches: &[std::ops::Range<usize>],
+    current: Option<&std::ops::Range<usize>>,
+) -> egui::text::LayoutJob {
+    let mut job = if matches.is_empty() {
+        egui::text::LayoutJob::simple(text.to_owned(), font.clone(), color, wrap_width)
+    } else {
+        let plain = egui::TextFormat::simple(font.clone(), color);
+        let mut job = egui::text::LayoutJob::default();
+        job.wrap.max_width = wrap_width;
+        let mut at = 0;
+        for found in matches {
+            job.append(&text[at..found.start], 0.0, plain.clone());
+            let background = if current == Some(found) {
+                egui::Color32::from_rgba_unmultiplied(255, 140, 0, 190)
+            } else {
+                egui::Color32::from_rgba_unmultiplied(255, 200, 0, 70)
+            };
+            let format = egui::TextFormat {
+                background,
+                ..plain.clone()
+            };
+            job.append(&text[found.clone()], 0.0, format);
+            at = found.end;
+        }
+        job.append(&text[at..], 0.0, plain);
+        job
+    };
+    job.keep_trailing_whitespace = true;
+    job
+}
+
 #[derive(Clone)]
 enum Action {
     CloseTab(u64),
@@ -940,6 +1114,9 @@ struct App {
     /// Selection last copied to the clipboard, to copy each selection only once.
     copied_selection: Option<(u64, std::ops::Range<usize>)>,
     last_disk_check: Instant,
+    find: Find,
+    /// Widget id of the active document's text field, as of the last frame.
+    editor_id: Option<egui::Id>,
     #[cfg(target_os = "macos")]
     native_menu: Option<native_menu::NativeMenu>,
 }
@@ -972,6 +1149,8 @@ impl App {
             title: String::new(),
             copied_selection: None,
             last_disk_check: Instant::now(),
+            find: Find::default(),
+            editor_id: None,
             #[cfg(target_os = "macos")]
             native_menu: native_menu::NativeMenu::install(&cc.egui_ctx)
                 .inspect_err(|e| eprintln!("system menu unavailable, using in-window menu: {e}"))
@@ -1007,7 +1186,11 @@ impl App {
     }
 
     fn activate_path(&mut self, path: &Path) -> bool {
-        match self.docs.iter().position(|d| d.path.as_deref() == Some(path)) {
+        match self
+            .docs
+            .iter()
+            .position(|d| d.path.as_deref() == Some(path))
+        {
             Some(i) => {
                 self.active = i;
                 true
@@ -1266,6 +1449,63 @@ impl App {
         self.settings.editor_size = size.clamp(FONT_SIZE_RANGE.0, FONT_SIZE_RANGE.1);
     }
 
+    /// The text selected in the editor, if it is non-empty and on one line.
+    fn editor_selection(&self, ctx: &egui::Context) -> Option<String> {
+        let state = egui::TextEdit::load_state(ctx, self.editor_id?)?;
+        let range = state
+            .cursor
+            .char_range()
+            .filter(|range| !range.is_empty())?;
+        let text = egui::TextBuffer::char_range(&self.doc().text, range.as_sorted_char_range());
+        (!text.contains('\n')).then(|| text.to_owned())
+    }
+
+    /// Opens the find bar, searching for the selected text if there is any.
+    fn open_find(&mut self, ctx: &egui::Context) {
+        if let Some(selection) = self.editor_selection(ctx) {
+            self.find.query = selection;
+        }
+        self.find.open = true;
+        self.find.focus = true;
+        self.find.jump = Some(Jump::Nearest);
+    }
+
+    fn find_step(&mut self, jump: Jump) {
+        // With nothing to search for yet, ask for it.
+        self.find.focus |= !self.find.open || self.find.query.is_empty();
+        self.find.open = true;
+        self.find.jump = Some(jump);
+    }
+
+    /// Closes the find bar and hands the keyboard back to the editor.
+    fn close_find(&mut self, ctx: &egui::Context) {
+        self.find.open = false;
+        self.find.jump = None;
+        let current = self.find.current.take();
+        let Some(id) = self.editor_id else {
+            return;
+        };
+        // Leave the match selected, so typing or copying carries on from it.
+        let text = &self.doc().text;
+        if let Some((_, found)) = current
+            && text.is_char_boundary(found.start)
+            && text.is_char_boundary(found.end)
+            && found.end <= text.len()
+        {
+            let start = text[..found.start].chars().count();
+            let end = start + text[found].chars().count();
+            let range = egui::text::CCursorRange::two(
+                egui::text::CCursor::new(start),
+                egui::text::CCursor::new(end),
+            );
+            let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+            state.cursor.set_char_range(Some(range));
+            state.store(ctx, id);
+            self.copied_selection = Some((self.doc().id, start..end));
+        }
+        ctx.memory_mut(|memory| memory.request_focus(id));
+    }
+
     fn run(&mut self, ctx: &egui::Context, command: Command) {
         match command {
             Command::New => self.add_doc(Document::default()),
@@ -1279,6 +1519,9 @@ impl App {
             Command::CloseTab => self.request(ctx, Action::CloseTab(self.doc().id)),
             Command::NextTab => self.switch_tab(1),
             Command::PrevTab => self.switch_tab(-1),
+            Command::Find => self.open_find(ctx),
+            Command::FindNext => self.find_step(Jump::Next),
+            Command::FindPrev => self.find_step(Jump::Prev),
             Command::ToggleFiles => self.settings.show_files = !self.settings.show_files,
             Command::TogglePreview => self.settings.show_preview = !self.settings.show_preview,
             Command::ToggleToc => {
@@ -1295,6 +1538,12 @@ impl App {
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let hit = |shortcut: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&shortcut));
+        if self.find.open
+            && !self.show_settings
+            && hit(KeyboardShortcut::new(Modifiers::NONE, Key::Escape))
+        {
+            self.close_find(ctx);
+        }
         if let Some(command) = Command::ALL.into_iter().find(|c| hit(c.shortcut())) {
             self.run(ctx, command);
         } else if hit(KeyboardShortcut::new(
@@ -1365,6 +1614,11 @@ impl App {
                 ui.separator();
                 self.menu_item(ui, "Quit", Command::Quit);
             });
+            ui.menu_button("Edit", |ui| {
+                self.menu_item(ui, "Find…", Command::Find);
+                self.menu_item(ui, "Find Next", Command::FindNext);
+                self.menu_item(ui, "Find Previous", Command::FindPrev);
+            });
             ui.menu_button("View", |ui| {
                 let files = check(self.settings.show_files, "File List");
                 self.menu_item(ui, &files, Command::ToggleFiles);
@@ -1393,29 +1647,37 @@ impl App {
         let mut activate = None;
         let mut close = None;
         let mut new_tab = false;
-        egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for (i, doc) in self.docs.iter().enumerate() {
-                    ui.push_id(doc.id, |ui| {
-                        let mark = if doc.dirty { " •" } else { "" };
-                        let mut tab =
-                            ui.selectable_label(i == self.active, format!("{}{mark}", doc.name()));
-                        if let Some(path) = &doc.path {
-                            tab = tab.on_hover_text(path.display().to_string());
-                        }
-                        if tab.clicked() {
-                            activate = Some(i);
-                        }
-                        let close_button = ui.small_button("×").on_hover_text("Close tab (Cmd+W)");
-                        if close_button.clicked() || tab.middle_clicked() {
-                            close = Some(doc.id);
-                        }
-                    });
-                    ui.separator();
-                }
-                new_tab = ui.small_button("+").on_hover_text("New tab (Cmd+N)").clicked();
+        egui::ScrollArea::horizontal()
+            .id_salt("tabs")
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for (i, doc) in self.docs.iter().enumerate() {
+                        ui.push_id(doc.id, |ui| {
+                            let mark = if doc.dirty { " •" } else { "" };
+                            let mut tab = ui.selectable_label(
+                                i == self.active,
+                                format!("{}{mark}", doc.name()),
+                            );
+                            if let Some(path) = &doc.path {
+                                tab = tab.on_hover_text(path.display().to_string());
+                            }
+                            if tab.clicked() {
+                                activate = Some(i);
+                            }
+                            let close_button =
+                                ui.small_button("×").on_hover_text("Close tab (Cmd+W)");
+                            if close_button.clicked() || tab.middle_clicked() {
+                                close = Some(doc.id);
+                            }
+                        });
+                        ui.separator();
+                    }
+                    new_tab = ui
+                        .small_button("+")
+                        .on_hover_text("New tab (Cmd+N)")
+                        .clicked();
+                });
             });
-        });
         if let Some(i) = activate {
             self.active = i;
         }
@@ -1477,7 +1739,11 @@ impl App {
             self.rescan();
         }
         ui.horizontal(|ui| {
-            let clear_width = if self.file_filter.is_empty() { 0.0 } else { 24.0 };
+            let clear_width = if self.file_filter.is_empty() {
+                0.0
+            } else {
+                24.0
+            };
             ui.add(
                 egui::TextEdit::singleline(&mut self.file_filter)
                     .hint_text("Filter files…")
@@ -1496,68 +1762,70 @@ impl App {
         let needle = self.file_filter.trim().to_lowercase();
         let mut clicked = None;
         let mut toggled = None;
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let mut shown = 0;
-            // Depth of the nearest collapsed ancestor; deeper entries are hidden.
-            let mut hidden_below: Option<usize> = None;
-            for entry in &self.files {
-                let label = if needle.is_empty() {
-                    if hidden_below.is_some_and(|depth| entry.depth > depth) {
-                        continue;
-                    }
-                    hidden_below = None;
-                    entry.name.clone()
-                } else {
-                    let relative = entry.path.strip_prefix(&home).unwrap_or(&entry.path);
-                    let relative = relative.to_string_lossy().into_owned();
-                    if entry.is_dir || !relative.to_lowercase().contains(&needle) {
-                        continue;
-                    }
-                    relative
-                };
-                shown += 1;
-                ui.horizontal(|ui| {
-                    if needle.is_empty() {
-                        ui.add_space(entry.depth as f32 * 12.0);
-                    }
-                    if entry.is_dir {
-                        let collapsed = self.settings.collapsed_dirs.contains(&entry.path);
-                        if collapsed {
-                            hidden_below = Some(entry.depth);
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let mut shown = 0;
+                // Depth of the nearest collapsed ancestor; deeper entries are hidden.
+                let mut hidden_below: Option<usize> = None;
+                for entry in &self.files {
+                    let label = if needle.is_empty() {
+                        if hidden_below.is_some_and(|depth| entry.depth > depth) {
+                            continue;
                         }
-                        let arrow = if collapsed { "⏵" } else { "⏷" };
-                        let text = egui::RichText::new(format!("{arrow} {label}")).weak();
-                        let row = egui::Label::new(text)
-                            .selectable(false)
-                            .sense(egui::Sense::click());
-                        if ui
-                            .add(row)
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            toggled = Some(entry.path.clone());
-                        }
+                        hidden_below = None;
+                        entry.name.clone()
                     } else {
-                        let current = active_path.as_deref() == Some(entry.path.as_path());
-                        if ui.selectable_label(current, label).clicked() && !current {
-                            clicked = Some(entry.path.clone());
+                        let relative = entry.path.strip_prefix(&home).unwrap_or(&entry.path);
+                        let relative = relative.to_string_lossy().into_owned();
+                        if entry.is_dir || !relative.to_lowercase().contains(&needle) {
+                            continue;
                         }
-                    }
-                });
-            }
-            if shown == 0 {
-                ui.weak(if !needle.is_empty() {
-                    "No matching files."
-                } else if self.settings.show_all_files {
-                    "This folder is empty."
-                } else {
-                    "No Markdown files in this folder."
-                });
-            }
-            if self.files_truncated {
-                ui.weak(format!("List cut off after {MAX_TREE_ENTRIES} entries."));
-            }
-        });
+                        relative
+                    };
+                    shown += 1;
+                    ui.horizontal(|ui| {
+                        if needle.is_empty() {
+                            ui.add_space(entry.depth as f32 * 12.0);
+                        }
+                        if entry.is_dir {
+                            let collapsed = self.settings.collapsed_dirs.contains(&entry.path);
+                            if collapsed {
+                                hidden_below = Some(entry.depth);
+                            }
+                            let arrow = if collapsed { "⏵" } else { "⏷" };
+                            let text = egui::RichText::new(format!("{arrow} {label}")).weak();
+                            let row = egui::Label::new(text)
+                                .selectable(false)
+                                .sense(egui::Sense::click());
+                            if ui
+                                .add(row)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                toggled = Some(entry.path.clone());
+                            }
+                        } else {
+                            let current = active_path.as_deref() == Some(entry.path.as_path());
+                            if ui.selectable_label(current, label).clicked() && !current {
+                                clicked = Some(entry.path.clone());
+                            }
+                        }
+                    });
+                }
+                if shown == 0 {
+                    ui.weak(if !needle.is_empty() {
+                        "No matching files."
+                    } else if self.settings.show_all_files {
+                        "This folder is empty."
+                    } else {
+                        "No Markdown files in this folder."
+                    });
+                }
+                if self.files_truncated {
+                    ui.weak(format!("List cut off after {MAX_TREE_ENTRIES} entries."));
+                }
+            });
         if let Some(dir) = toggled {
             if !self.settings.collapsed_dirs.remove(&dir) {
                 self.settings.collapsed_dirs.insert(dir);
@@ -1603,7 +1871,10 @@ impl App {
         let family = FontFamily::Name(PREVIEW_FAMILY.into());
         let styles = &mut ui.style_mut().text_styles;
         styles.insert(TextStyle::Body, FontId::new(size, family.clone()));
-        styles.insert(TextStyle::Heading, FontId::new(heading_size, family.clone()));
+        styles.insert(
+            TextStyle::Heading,
+            FontId::new(heading_size, family.clone()),
+        );
         styles.insert(TextStyle::Small, FontId::new(size * 0.75, family));
         styles.insert(
             TextStyle::Monospace,
@@ -1611,11 +1882,17 @@ impl App {
         );
 
         let doc = &mut self.docs[self.active];
-        let Outline { sections, link_defs } = outline(&doc.text);
+        let Outline {
+            sections,
+            link_defs,
+        } = outline(&doc.text);
         if let Some(collapse) = set_all {
             doc.collapsed.clear();
             if collapse {
-                let keys = sections.iter().filter(|s| s.level > 0).map(|s| s.key.clone());
+                let keys = sections
+                    .iter()
+                    .filter(|s| s.level > 0)
+                    .map(|s| s.key.clone());
                 doc.collapsed.extend(keys);
             }
         }
@@ -1767,8 +2044,84 @@ impl App {
         }
     }
 
+    /// The search field above the editor, shown while a search is going on.
+    fn find_bar(&mut self, ui: &mut egui::Ui) {
+        if !self.find.open {
+            return;
+        }
+        let mut close = false;
+        let find = &mut self.find;
+        ui.horizontal(|ui| {
+            ui.label("Find:");
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut find.query)
+                    .id_salt("find_field")
+                    .hint_text("Search in document")
+                    .desired_width(240.0),
+            );
+            if field.changed() {
+                find.jump = Some(Jump::Nearest);
+            }
+            if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                let back = ui.input(|i| i.modifiers.shift);
+                find.jump = Some(if back { Jump::Prev } else { Jump::Next });
+                field.request_focus();
+            }
+            if std::mem::take(&mut find.focus) {
+                field.request_focus();
+                // Select the old query, so typing replaces it.
+                let mut state = egui::TextEdit::load_state(ui.ctx(), field.id).unwrap_or_default();
+                let end = egui::text::CCursor::new(find.query.chars().count());
+                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), end);
+                state.cursor.set_char_range(Some(all));
+                state.store(ui.ctx(), field.id);
+            }
+
+            let previous = ui.small_button("Previous");
+            if previous
+                .on_hover_text("Previous match (Cmd+Shift+G)")
+                .clicked()
+            {
+                find.jump = Some(Jump::Prev);
+            }
+            let next = ui.small_button("Next");
+            if next.on_hover_text("Next match (Cmd+G or Enter)").clicked() {
+                find.jump = Some(Jump::Next);
+            }
+            let case = ui.toggle_value(&mut find.match_case, "Aa");
+            if case.on_hover_text("Match case").changed() {
+                find.jump = Some(Jump::Nearest);
+            }
+
+            match (&find.current, find.count) {
+                _ if find.query.is_empty() => {}
+                (_, 0) => {
+                    ui.colored_label(ui.visuals().warn_fg_color, "No matches");
+                }
+                (Some((index, _)), count) => {
+                    ui.weak(format!("{} of {count}", index + 1));
+                }
+                (None, 1) => {
+                    ui.weak("1 match");
+                }
+                (None, count) => {
+                    ui.weak(format!("{count} matches"));
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = ui.small_button("×").on_hover_text("Close (Esc)").clicked();
+            });
+        });
+        ui.separator();
+        if close {
+            let ctx = ui.ctx().clone();
+            self.close_find(&ctx);
+        }
+    }
+
     fn editor_panel(&mut self, ui: &mut egui::Ui) {
         self.conflict_banner(ui);
+        self.find_bar(ui);
         let font = FontId::new(
             self.settings.editor_size,
             FontFamily::Name(EDITOR_FAMILY.into()),
@@ -1778,20 +2131,113 @@ impl App {
         let status = &mut self.status;
         let copied = &mut self.copied_selection;
         let copy_on_select = self.settings.copy_on_select;
+        let find = &mut self.find;
+        let editor_id = &mut self.editor_id;
         egui::ScrollArea::vertical()
             .id_salt(("editor_scroll", id))
             .auto_shrink(false)
             .show(ui, |ui| {
-                let edit = egui::TextEdit::multiline(&mut doc.text)
+                // Matches are looked up in the text the layouter is given: that is
+                // the text after this frame's edits, so the ranges always fit it.
+                let searching = find.open.then(|| (find.query.clone(), find.match_case));
+                let current = find.current.as_ref().map(|(_, range)| range.clone());
+                let text_color = ui.visuals().widgets.inactive.text_color();
+                let layout_font = font.clone();
+                let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+                    let text = text.as_str();
+                    let matches = match &searching {
+                        Some((query, match_case)) => find_matches(text, query, *match_case),
+                        None => Vec::new(),
+                    };
+                    let job = editor_layout(
+                        text,
+                        &layout_font,
+                        text_color,
+                        wrap_width,
+                        &matches,
+                        current.as_ref(),
+                    );
+                    ui.fonts_mut(|fonts| fonts.layout_job(job))
+                };
+                let output = egui::TextEdit::multiline(&mut doc.text)
                     .id_salt(("editor", id))
                     .font(font)
                     .frame(egui::Frame::NONE)
                     .lock_focus(true)
-                    .desired_width(f32::INFINITY);
-                let response = ui.add_sized(ui.available_size(), edit);
+                    .desired_width(f32::INFINITY)
+                    .min_size(ui.available_size())
+                    .layouter(&mut layouter)
+                    .show(ui);
+                let response = &output.response;
+                *editor_id = Some(response.id);
                 if response.changed() {
                     doc.dirty = true;
                     status.clear();
+                }
+
+                if find.open {
+                    let matches = find_matches(&doc.text, &find.query, find.match_case);
+                    let byte_of = |chars: usize| {
+                        let mut indices = doc.text.char_indices();
+                        indices.nth(chars).map_or(doc.text.len(), |(byte, _)| byte)
+                    };
+                    // The text field drops its selection while the search field
+                    // has the keyboard, so then the last match is the reference.
+                    let selection = match &find.current {
+                        Some((_, range)) if !response.has_focus() => range.clone(),
+                        _ => output
+                            .state
+                            .cursor
+                            .char_range()
+                            .map(|range| range.as_sorted_char_range())
+                            .map_or(0..0, |range| byte_of(range.start.0)..byte_of(range.end.0)),
+                    };
+                    let mut selected = matches.iter().position(|found| *found == selection);
+                    if let Some(jump) = find.jump.take()
+                        && !matches.is_empty()
+                    {
+                        let last = matches.len() - 1;
+                        let target = match jump {
+                            Jump::Nearest => matches
+                                .iter()
+                                .position(|found| found.start >= selection.start)
+                                .unwrap_or(0),
+                            Jump::Next => matches
+                                .iter()
+                                .position(|found| found.start >= selection.end)
+                                .unwrap_or(0),
+                            Jump::Prev => matches
+                                .iter()
+                                .rposition(|found| found.start < selection.start)
+                                .unwrap_or(last),
+                        };
+                        let found = &matches[target];
+                        let start = doc.text[..found.start].chars().count();
+                        let end = start + doc.text[found.clone()].chars().count();
+                        let range = egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(start),
+                            egui::text::CCursor::new(end),
+                        );
+                        let mut state = output.state.clone();
+                        state.cursor.set_char_range(Some(range));
+                        state.store(ui.ctx(), response.id);
+                        let place = output
+                            .galley
+                            .pos_from_cursor(egui::text::CCursor::new(start))
+                            .translate(output.galley_pos.to_vec2());
+                        ui.scroll_to_rect(place, Some(egui::Align::Center));
+                        // A match is not a selection the user made: keep it off
+                        // the clipboard.
+                        *copied = Some((id, start..end));
+                        selected = Some(target);
+                        ui.ctx().request_repaint();
+                    }
+                    let current = selected.map(|index| (index, matches[index].clone()));
+                    if current != find.current || matches.len() != find.count {
+                        find.current = current;
+                        find.count = matches.len();
+                        ui.ctx().request_repaint();
+                    }
                 }
 
                 // Copy on select: once the mouse button is up, a new non-empty
@@ -1926,7 +2372,10 @@ impl App {
                     .map(|d| format!("• {}", d.name()))
                     .collect();
                 (
-                    format!("These documents have unsaved changes:\n{}", names.join("\n")),
+                    format!(
+                        "These documents have unsaved changes:\n{}",
+                        names.join("\n")
+                    ),
                     "Save All",
                     "Discard All",
                 )
