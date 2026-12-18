@@ -27,6 +27,8 @@ One binary, no web view, no JavaScript.
 - **Menu bar** – File, Edit, View and Window menus in the macOS system menu bar; on other
   platforms File and View menus inside the window. Every item has a keyboard
   shortcut.
+- **App icon** – pixel art, in a light and a dark variant; the Dock shows the one
+  matching the theme while the app runs. Drawn by `assets/icon/make_icon.py`.
 - **Copy on select** – selecting text in the editor copies it to the clipboard.
   On by default; can be turned off in Settings.
 - **UTF-8** – files are read and written as UTF-8. A byte-order mark and Windows
@@ -125,6 +127,8 @@ Set `TINY_EDITOR_CONFIG` to use a different file.
 
 - Only macOS has been run and tested. The code has no macOS-only parts besides
   `install.sh` and the quit handling, but other platforms are untried.
+- Finder, Launchpad and the Dock of an app that is not running always show the
+  light icon; the dark one only appears while the app runs in the dark theme.
 - The Edit menu only has the find commands. Cut, Copy and Paste are not listed:
   as menu items their Cmd+C/V/X key equivalents would be swallowed before
   reaching the editor. The shortcuts themselves work.

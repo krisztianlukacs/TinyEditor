@@ -4,6 +4,7 @@ One file per day, newest first. All times are UTC.
 
 | Day | Essence |
 |---|---|
+| [2026-12-18](2026-12-18.md) | TinyEditor got a pixel-art app icon with a light and a dark variant (0.1.3). |
 | [2026-12-16](2026-12-16.md) | Search inside a document, tab groups and drag-to-reorder tabs; TinyEditor got its website with downloads and this changelog, a dependency security update, the MIT licence, a support page with a contact form and release news by e-mail (0.1.0–0.1.2). |
 | [2026-12-14](2026-12-14.md) | TinyEditor can now be chosen in Finder to open Markdown and text files, and a failure when opening a file from Finder is fixed. |
 | [2026-12-12](2026-12-12.md) | The preview gained foldable sections and a slide-in table of contents; buttons that showed as empty boxes now show their symbols. |

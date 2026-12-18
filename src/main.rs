@@ -1277,6 +1277,39 @@ enum TabOp {
     Drop(TabDrag, DropTarget),
 }
 
+/// The Dock icon of the running app, in the variant that matches the theme. The
+/// bundle carries the light icon, which is what Finder and Launchpad show.
+#[cfg(target_os = "macos")]
+mod dock_icon {
+    use std::ffi::c_void;
+
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+
+    static LIGHT: &[u8] = include_bytes!("../assets/icon/icon-light.png");
+    static DARK: &[u8] = include_bytes!("../assets/icon/icon-dark.png");
+
+    pub fn set(dark: bool) {
+        let png = if dark { DARK } else { LIGHT };
+        // SAFETY: called on the main thread (from the UI); the messages belong to
+        // NSData, NSImage and NSApplication, and the image is released once the
+        // application holds it.
+        unsafe {
+            let bytes = png.as_ptr().cast::<c_void>();
+            let data: *mut AnyObject =
+                msg_send![class!(NSData), dataWithBytes: bytes, length: png.len()];
+            let image: *mut AnyObject = msg_send![class!(NSImage), alloc];
+            let image: *mut AnyObject = msg_send![image, initWithData: data];
+            if image.is_null() {
+                return;
+            }
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let _: () = msg_send![app, setApplicationIconImage: image];
+            let _: () = msg_send![image, release];
+        }
+    }
+}
+
 #[derive(Clone)]
 enum Action {
     CloseTab(u64),
@@ -1306,6 +1339,9 @@ struct App {
     groups: Vec<TabGroup>,
     next_group_id: u64,
     tab_drag: Option<TabDrag>,
+    /// Whether the Dock shows the dark icon; `None` until it is first set.
+    #[cfg(target_os = "macos")]
+    dock_dark: Option<bool>,
     find: Find,
     /// Widget id of the active document's text field, as of the last frame.
     editor_id: Option<egui::Id>,
@@ -1344,6 +1380,8 @@ impl App {
             groups: Vec::new(),
             next_group_id: 1,
             tab_drag: None,
+            #[cfg(target_os = "macos")]
+            dock_dark: None,
             find: Find::default(),
             editor_id: None,
             #[cfg(target_os = "macos")]
@@ -3115,6 +3153,14 @@ impl eframe::App for App {
             self.pending = Some(Action::Quit);
         }
         self.check_all_disks(&ctx);
+        #[cfg(target_os = "macos")]
+        {
+            let dark = ctx.theme() == egui::Theme::Dark;
+            if self.dock_dark != Some(dark) {
+                dock_icon::set(dark);
+                self.dock_dark = Some(dark);
+            }
+        }
         if self.pending.is_none() {
             self.shortcuts(&ctx);
         }

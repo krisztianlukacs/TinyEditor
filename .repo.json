@@ -8,7 +8,7 @@
       {
         "name": "tinyeditor",
         "version_file": "Cargo.toml",
-        "paths": ["src/", "Cargo.toml", "Cargo.lock", "install.sh", "scripts/bundle-mac.sh"]
+        "paths": ["src/", "Cargo.toml", "Cargo.lock", "install.sh", "scripts/bundle-mac.sh", "assets/"]
       }
     ],
     "changelog_globs": ["docs/*/changelog/*"]
