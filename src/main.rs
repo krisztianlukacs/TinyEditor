@@ -1339,6 +1339,8 @@ struct App {
     groups: Vec<TabGroup>,
     next_group_id: u64,
     tab_drag: Option<TabDrag>,
+    /// Id of the active tab the tab bar last scrolled into view.
+    revealed_tab: Option<u64>,
     /// Whether the Dock shows the dark icon; `None` until it is first set.
     #[cfg(target_os = "macos")]
     dock_dark: Option<bool>,
@@ -1380,6 +1382,7 @@ impl App {
             groups: Vec::new(),
             next_group_id: 1,
             tab_drag: None,
+            revealed_tab: None,
             #[cfg(target_os = "macos")]
             dock_dark: None,
             find: Find::default(),
@@ -2034,8 +2037,13 @@ impl App {
         let active = self.active;
         let mut started = None;
 
+        // No scroll bar: it would cover the tab names. The bar scrolls with the
+        // wheel or trackpad, and the active tab is brought into view when it changes.
+        let reveal = self.revealed_tab != Some(docs[active].id);
+        self.revealed_tab = Some(docs[active].id);
         egui::ScrollArea::horizontal()
             .id_salt("tabs")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let mut i = 0;
@@ -2177,6 +2185,10 @@ impl App {
                                     tab.rect.union(close_button.rect)
                                 })
                                 .inner;
+                            if j == active && reveal {
+                                // The whole tab, close button included.
+                                ui.scroll_to_rect(rect.expand2(egui::vec2(8.0, 0.0)), None);
+                            }
                             if let Some(color) = color {
                                 let y = rect.bottom() + 2.0;
                                 ui.painter().hline(

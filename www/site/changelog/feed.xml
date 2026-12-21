@@ -2,10 +2,20 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>tag:editor.tinyapplication.com,2026:changelog</id>
   <title>TinyEditor changelog</title>
-  <updated>2026-12-18T15:20:00Z</updated>
+  <updated>2026-12-21T11:45:00Z</updated>
   <link rel="self" type="application/atom+xml" href="https://editor.tinyapplication.com/changelog/feed.xml"/>
   <link rel="alternate" type="text/html" href="https://editor.tinyapplication.com/changelog/"/>
   <author><name>Webb &amp; Flow Ltd</name></author>
+  <entry>
+    <id>tag:editor.tinyapplication.com,2026-12-21:changelog</id>
+    <title>TinyEditor changelog 2026-12-21</title>
+    <updated>2026-12-21T11:45:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://editor.tinyapplication.com/changelog/#2026-12-21"/>
+    <content type="html">&lt;h3&gt;No scroll bar over the tabs (11:45 UTC)&lt;/h3&gt;
+&lt;p&gt;Version: 0.1.3 → 0.1.4&lt;/p&gt;
+&lt;h4&gt;Fixed&lt;/h4&gt;
+&lt;ul&gt;&lt;li&gt;Scrolling the tab bar sideways no longer shows a thick scroll bar that covered the tab names. The bar still scrolls with the wheel or trackpad, and the active tab is brought into view when you switch to a tab that is out of sight.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
   <entry>
     <id>tag:editor.tinyapplication.com,2026-12-18:changelog</id>
     <title>TinyEditor changelog 2026-12-18</title>
